@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 const root = import.meta.dirname;
@@ -14,11 +16,16 @@ if (![port, ui].every((n) => Number.isInteger(n) && n > 0 && n <= 65535) || port
 execFileSync("npm", ["ci", "--no-audit"], { cwd: root, stdio: "inherit" });
 process.env.VITE_PIIRTO_PORT = String(port);
 const { build, preview } = await import("vite");
-await build({ root, logLevel: "error" });
+// The bundle embeds this host's port. Keep it separate from other launches
+// and from web/dist, which a normal production build can replace.
+const outDir = mkdtempSync(join(tmpdir(), "piirto-ui-"));
+process.once("exit", () => rmSync(outDir, { recursive: true, force: true }));
+await build({ root, build: { outDir }, logLevel: "error" });
 // Claim the allowed origin before enabling it on the host. Serve the built
 // UI so restarting the demo doesn't trigger a dev-server reload in open tabs.
 const server = await preview({
   root,
+  build: { outDir },
   preview: { host: "127.0.0.1", port: ui, strictPort: true },
 });
 // Keep a relative data directory anchored to the caller when Cargo changes directory.

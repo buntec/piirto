@@ -11,8 +11,10 @@ node web/demo.mjs
 ```
 
 The [launcher](../web/demo.mjs) installs the locked web packages with
-`npm ci`, builds the playground, serves it on IPv4 loopback and runs the
-locked Rust host. From another directory, use the full path to
+`npm ci`, builds the playground in a temporary directory for this run,
+serves it on IPv4 loopback and runs the locked Rust host. A separate
+`npm run build` in `web/` leaves the running demo intact.
+From another directory, use the full path to
 `web/demo.mjs`. A relative `PIIRTO_DATA_DIR` resolves from the directory
 where you launched the demo. Allow access to npm and Cargo dependencies on first use.
 The demo itself needs no model, credentials or external service.
