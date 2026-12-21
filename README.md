@@ -19,3 +19,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
+
+## Local board host
+
+Run `cargo run --locked -p piirto-host` for one shared board on
+`http://127.0.0.1:8787`. This demo trusts local clients and stores history
+in `~/.local/state/piirto/demo`. See the [host guide](docs/host.md) for
+runnable shell examples, live sessions and recovery.
