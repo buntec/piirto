@@ -181,6 +181,11 @@ test("two people and an agent share one durable diagram", async ({
   await expect(roster(bob)).toContainText("ada");
   const adaSession = await sessionId(ada);
   const bobSession = await sessionId(bob);
+  // Verify both browsers reached the isolated host before drawing anything.
+  expect(await read("sessions")).toEqual([
+    { sessionId: bobSession, actor: { id: "bob", kind: "human" } },
+    { sessionId: adaSession, actor: { id: "ada", kind: "human" } },
+  ]);
 
   const api = await test.step("Ada and Bob select different rectangles", async () => {
     await add(ada, "Database", 580);
