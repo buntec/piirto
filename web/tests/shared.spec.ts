@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test as base, expect, type Page, type Route } from "@playwright/test";
-import type { Batch } from "../editor";
+import type { Batch, Snapshot } from "../editor";
 import type { View } from "../session";
 
 async function start(dir: string, ui: string, port = "0") {
@@ -103,56 +103,256 @@ async function pair(ada: Page, host: Host) {
   return bob;
 }
 
-test("the paused agent extends Ada's selection across Bob's move, once", async ({
+const camera = (page: Page) => canvas(page).locator(":scope > g");
+
+async function sessionId(page: Page) {
+  const id = await roster(page).getByText("(you)").getAttribute("title");
+  if (!id) throw new Error("Missing live session");
+  return id;
+}
+
+async function expectDiagram(page: Page, api: string, name: string, revision: number) {
+  await expect(page.getByText(`Rev ${revision}`, { exact: true })).toBeVisible();
+  await expect(canvas(page).locator("[data-id]")).toHaveCount(5);
+  await expect(page.locator(`[data-id="${api}"] foreignObject`)).toHaveText(name);
+  // Read board coordinates before the camera transform. Compare exact values
+  // across sessions, rounding only for the expected mouse coordinates because
+  // the canvas can start a fraction of a pixel below the header.
+  const geometry = await canvas(page)
+    .locator("[data-id]")
+    .evaluateAll((groups) =>
+      Object.fromEntries(
+        groups.map((group) => {
+          const rect = group.querySelector("rect");
+          if (rect) {
+            const { e, f } = (group as SVGGElement).transform.baseVal.getItem(0).matrix;
+            return [
+              group.getAttribute("aria-label"),
+              [e, f, rect.width.baseVal.value, rect.height.baseVal.value],
+            ];
+          }
+          const path = group.querySelector<SVGPathElement>("path[marker-end]");
+          if (!path) throw new Error("Missing visible connector");
+          const start = path.getPointAtLength(0);
+          const end = path.getPointAtLength(path.getTotalLength());
+          return [group.getAttribute("aria-label"), [start.x, start.y, end.x, end.y]];
+        }),
+      ),
+    );
+  // Bob dragged the API 40 units right. Both lines now start at its
+  // boundary and end at the appropriate edge of their destination.
+  const expected = {
+    [name]: [180, 160, 160, 80],
+    Database: [500, 160, 160, 80],
+    Cache: [380, 320, 160, 80],
+    [`Arrow from ${name} to Database`]: [340, 200, 500, 200],
+    [`Arrow from ${name} to Cache`]: [310, 240, 410, 320],
+  };
+  for (const [key, points] of Object.entries(expected))
+    expect(geometry[key]?.map(Math.round), key).toEqual(points);
+  return geometry;
+}
+
+test("two people and an agent share one durable diagram", async ({
   page: ada,
+  browser,
   host,
   request,
 }) => {
-  const bob = await pair(ada, host);
-  await add(ada, "Database", 560);
-  await tool(ada, "Arrow").click();
-  await canvas(ada).getByText("API").click();
-  await canvas(ada).getByText("Database").click();
-  await expect(bob.getByLabel("Arrow from API to Database")).toBeAttached();
-  await canvas(ada).getByText("API").click();
-  await expect(bob.locator('[aria-label="API"] text')).toHaveText("ada");
-  await expect(canvas(bob).locator("text")).toHaveCount(2); // cursor and selection
-  await tool(ada, "Zoom in").click();
-  await expect(tool(bob, "Reset view, 100%")).toBeVisible();
+  const read = async (path: string) => {
+    const response = await request.get(`${host.origin}/api/${path}`);
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  };
+  const selection = (id: string) => read(`sessions/${id}/selection`);
+  const expectGone = async (id: string) => {
+    // The replacement socket can join before the old one finishes closing.
+    await expect(async () => {
+      const response = await request.get(`${host.origin}/api/sessions/${id}/selection`);
+      expect(response.status()).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "unknownSession" });
+    }).toPass({ timeout: 5000 });
+  };
+  expect(await read("board")).toEqual({ version: 1, revision: 0, objects: [] });
+  // Give Bob an independent context and put him first in the roster.
+  // The agent must resolve Ada and her selection even when neither is first.
+  const bob = await browser.newPage();
+  // Cut the socket before Bob receives his competing rename. The open tab
+  // must advance from revision 5 using the next hello, without a page reload.
+  await bob.routeWebSocket(/\/api\/live\?/, (client) => {
+    const server = client.connectToServer();
+    server.onMessage(async (message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.type === "board" && frame.snapshot.revision === 6) {
+        await Promise.all([client.close(), server.close()]);
+      } else client.send(message);
+    });
+  });
+  await bob.goto(url(host, "bob"));
+  await expect(bob.getByText("Live", { exact: true })).toBeVisible();
+  await ada.goto(url(host));
+  await expect(roster(ada)).toContainText("bob");
+  await expect(roster(bob)).toContainText("ada");
+  const adaSession = await sessionId(ada);
+  const bobSession = await sessionId(bob);
+  // Verify both browsers reached the isolated host before drawing anything.
+  expect(await read("sessions")).toEqual([
+    { sessionId: bobSession, actor: { id: "bob", kind: "human" } },
+    { sessionId: adaSession, actor: { id: "ada", kind: "human" } },
+  ]);
 
-  const planner = agent(host, "--pause");
-  const batch = await planner.pause();
-  expect(batch.baseRevision).toBe(3);
-  await canvas(bob).getByText("API").click();
-  await bob.keyboard.press("ArrowRight");
-  await expect(ada.getByText("Rev 4")).toBeVisible();
-  const result = await planner.submit();
-  expect(result.code, result.output).toBe(0);
-  for (const page of [ada, bob]) {
-    await expect(page.getByText("Agent · planner")).toBeVisible();
-    await expect(page.getByText("Rev 5")).toBeVisible();
-    await expect(page.locator('[data-id][aria-label="Public API"]')).toHaveAttribute(
-      "transform",
-      /^translate\(148 /,
-    );
-    await expect(page.getByLabel("Arrow from Public API to Database")).toBeAttached();
-    await expect(page.getByLabel("Arrow from Public API to Cache")).toBeAttached();
+  const api = await test.step("Ada and Bob select different rectangles", async () => {
+    await add(ada, "Database", 580);
+    await add(ada, "API");
+    await tool(ada, "Arrow").click();
+    await canvas(ada).getByText("API").click();
+    await canvas(ada).getByText("Database").click();
+    await expect(ada.getByText("Rev 3")).toBeVisible();
+    await expect(bob.getByLabel("Arrow from API to Database")).toBeAttached();
+    await canvas(ada).getByText("API").click();
+    await expect(bob.locator('[aria-label="API"] text')).toHaveText("ada");
+    await expect(canvas(bob).locator("text")).toHaveCount(2); // cursor and selection
+    await canvas(bob).getByText("Database").click();
+    await expect(ada.locator('[aria-label="Database"] text')).toHaveText("bob");
+    const api = await ada.getByLabel("API", { exact: true }).getAttribute("data-id");
+    if (!api) throw new Error("Missing API rectangle");
+    expect(await selection(adaSession)).toMatchObject({ selection: [api], revision: 3 });
+    return api;
+  });
+
+  const home = "translate(0 0) scale(1)";
+  const adaView = await test.step("Ada zooms and pans independently", async () => {
+    await tool(ada, "Zoom in").click();
+    await expect(tool(ada, "Reset view, 125%")).toBeVisible();
+    const zoomed = await camera(ada).getAttribute("transform");
+    await tool(ada, "Pan").click();
+    await canvas(ada).dragTo(canvas(ada), {
+      sourcePosition: { x: 700, y: 400 },
+      targetPosition: { x: 780, y: 440 },
+    });
+    await tool(ada, "Select").click();
+    await expect(camera(ada)).not.toHaveAttribute("transform", String(zoomed));
+    const adaView = await camera(ada).getAttribute("transform");
+    if (!adaView) throw new Error("Missing camera");
+    await expect(camera(bob)).toHaveAttribute("transform", home);
+    return adaView;
+  });
+
+  const batch = await test.step("Bob drags the API while the agent plans its rename", async () => {
+    const planner = agent(host, "--pause");
+    const batch = await planner.pause();
+    expect(batch.baseRevision).toBe(3);
+    expect(batch.operations[0]).toMatchObject({ op: "patch", id: api });
+    await canvas(bob).dragTo(canvas(bob), {
+      sourcePosition: { x: 220, y: 200 },
+      targetPosition: { x: 260, y: 200 },
+    });
+    await expect(ada.getByText("Rev 4")).toBeVisible();
+    const accepted = await planner.submit();
+    expect(accepted.code, accepted.output).toBe(0);
+    const merged = await expectDiagram(ada, api, "Public API", 5);
+    expect(await expectDiagram(bob, api, "Public API", 5)).toEqual(merged);
+    for (const page of [ada, bob]) {
+      await expect(page.getByText("Agent · planner")).toBeVisible();
+    }
+    await expect(camera(ada)).toHaveAttribute("transform", adaView);
+    await expect(camera(bob)).toHaveAttribute("transform", home);
+    await ada.setViewportSize({ width: 360, height: 640 });
+    await expect(roster(ada).getByText("bob")).toBeInViewport({ ratio: 1 });
+    await expect(ada.getByText("Agent · planner")).toBeInViewport({ ratio: 1 });
+    return batch;
+  });
+
+  const durable =
+    await test.step("Bob wins a label conflict without adding a second cache", async () => {
+      const before: Snapshot = await read("board");
+      expect(before.revision).toBe(5);
+      expect(before.objects).toHaveLength(5);
+      const competing = agent(host, "--pause", "--label", "Gateway");
+      const stale = await competing.pause();
+      expect(stale.baseRevision).toBe(5);
+      expect(stale.operations).toHaveLength(3);
+      await canvas(bob).getByText("Public API").dblclick();
+      await label(bob).fill("Private API");
+      await label(bob).press("Enter");
+      await expect(ada.getByText("Rev 6")).toBeVisible();
+      const conflict = await competing.submit();
+      expect(conflict.code, conflict.output).toBe(2);
+      expect(conflict.output).toContain(`Conflict on "${api}" (label) at revision 6`);
+      expect(conflict.output).toContain('Current label "Private API"');
+      const durable = {
+        ...before,
+        revision: 6,
+        objects: before.objects.map((o) => (o.id === api ? { ...o, label: "Private API" } : o)),
+      };
+      expect(await read("board")).toEqual(durable);
+      return durable;
+    });
+
+  async function replay() {
+    const response = await request.post(`${host.origin}/api/batches?id=planner&kind=agent`, {
+      data: batch,
+    });
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual({
+      replayed: true,
+      change: { revision: 5, requestId: batch.requestId, actor: { kind: "agent", id: "planner" } },
+    });
+    expect(await read("board")).toEqual(durable);
   }
-  const replay = await request.post(`${host.origin}/api/batches?id=planner&kind=agent`, {
-    data: batch,
+  await replay();
+  const final = await expectDiagram(ada, api, "Private API", 6);
+  const reconnected = await test.step("Bob recovers the missed rename on reconnect", async () => {
+    expect(await expectDiagram(bob, api, "Private API", 6)).toEqual(final);
+    await expect(tool(bob, "Rectangle")).toBeEnabled();
+    const current = await sessionId(bob);
+    expect(current).not.toBe(bobSession);
+    await expectGone(bobSession);
+    await expect.poll(() => selection(current)).toMatchObject({ selection: [api], revision: 6 });
+    return current;
   });
-  expect(await replay.json()).toMatchObject({
-    replayed: true,
-    change: { revision: 5, requestId: batch.requestId },
+
+  const rejoined = await test.step("Bob leaves and rejoins without his old selection", async () => {
+    await expect(ada.locator(`[data-id="${api}"] text`)).toHaveText("bob");
+    await bob.goto("about:blank");
+    await expect(roster(ada)).not.toContainText("bob");
+    await expect(canvas(ada).locator("text")).toHaveCount(0);
+    await expectGone(reconnected);
+    await bob.goto(url(host, "bob"));
+    expect(await expectDiagram(bob, api, "Private API", 6)).toEqual(final);
+    const rejoined = await sessionId(bob);
+    expect(rejoined).not.toBe(reconnected);
+    expect(await selection(rejoined)).toMatchObject({ selection: [], revision: 6 });
+    await canvas(bob).getByText("Database").click();
+    await expect(ada.locator('[aria-label="Database"] text')).toHaveText("bob");
+    return rejoined;
   });
-  await expect(ada.locator("[data-id]")).toHaveCount(5);
-  await expect(tool(ada, "Reset view, 125%")).toBeVisible();
-  await ada.setViewportSize({ width: 360, height: 640 });
-  await expect(roster(ada).getByText("bob")).toBeInViewport({ ratio: 1 });
-  await expect(ada.getByText("Agent · planner")).toBeInViewport({ ratio: 1 });
-  await bob.close();
-  await expect(roster(ada)).not.toContainText("bob");
-  await expect(canvas(ada).locator("text")).toHaveCount(0);
+
+  await test.step("Only the surviving tab republishes its selection after restart", async () => {
+    await host.stop();
+    await expect(ada.getByText(/Reconnecting/)).toBeVisible();
+    await expect(canvas(ada).locator("text")).toHaveCount(0);
+    await bob.close();
+    await host.restart();
+    await expect(ada.getByText("Live", { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(await expectDiagram(ada, api, "Private API", 6)).toEqual(final);
+    await expect(ada.getByText("by bob")).toBeVisible();
+    await expect(camera(ada)).toHaveAttribute("transform", adaView);
+    await expect(roster(ada).locator("li")).toHaveCount(1);
+    await expectGone(adaSession);
+    await expectGone(rejoined);
+    const restored = await sessionId(ada);
+    expect(await read("sessions")).toEqual([
+      { sessionId: restored, actor: { id: "ada", kind: "human" } },
+    ]);
+    await expect.poll(() => selection(restored)).toMatchObject({ selection: [api], revision: 6 });
+    await replay();
+  });
+
+  await ada.reload();
+  expect(await expectDiagram(ada, api, "Private API", 6)).toEqual(final);
+  await expect(camera(ada)).toHaveAttribute("transform", home);
+  expect(await selection(await sessionId(ada))).toMatchObject({ selection: [], revision: 6 });
 });
 
 test("a competing rename rejects both the script and an older human draft atomically", async ({
