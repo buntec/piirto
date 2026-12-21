@@ -51,8 +51,10 @@ PIIRTO_DATA_DIR="$data" PIIRTO_PORT=8788 PIIRTO_UI_PORT=5174 node web/demo.mjs
 4. As Bob, drag the API a little to the right. After Ada sees the move,
    press Enter in the terminal. Both windows show **Public API** at Bob's
    position, a **Cache** below and to the right of the original API, and
-   two attached arrows. The three agent operations advance the revision
-   once, attributed to **Agent · planner**.
+   two attached arrows. The script moves the proposed cache down to
+   clear rectangles visible at the time of the read. It keeps this
+   position through the pause. The three agent operations advance the
+   revision once, attributed to **Agent · planner**.
 
 The script only uses the [public HTTP endpoints](host.md#http-interface).
 Run `node web/agent.ts --help` from the repository root for its options.

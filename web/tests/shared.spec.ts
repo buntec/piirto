@@ -411,3 +411,18 @@ test("clicking another box while saving a label updates the agent's selection", 
   await expect(bob.getByText("Storage")).toBeVisible();
   await expect(bob.getByLabel("Arrow from Public API to Cache")).toBeAttached();
 });
+
+test("a fresh agent batch leaves the existing cache visible", async ({ page, host }) => {
+  const bob = await pair(page, host);
+  for (const name of ["Public API", "Gateway"]) {
+    const result = await agent(host, "--label", name).done;
+    expect(result.code, result.output).toBe(0);
+  }
+  const caches = canvas(bob).getByText("Cache", { exact: true });
+  await expect(caches).toHaveCount(2);
+  await expect(bob.getByLabel("Arrow from Gateway to Cache")).toHaveCount(2);
+  const [first, second] = await caches.evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect()),
+  );
+  expect(second.top).toBeGreaterThan(first.bottom);
+});

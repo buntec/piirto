@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import type { Batch, Presence, Snapshot } from "./editor/model";
+import type { Batch, Presence, Rectangle, Snapshot } from "./editor/model";
 
 const usage = "Usage: node web/agent.ts NAME [--pause] [--session ID] [--label TEXT]";
 const port = Number(process.env.PIIRTO_PORT ?? 8787);
@@ -49,9 +49,24 @@ async function selectedBox(name: string, session?: string) {
     const box = board.objects.find((o) => o.id === selection[0]);
     if (selection.length !== 1 || box?.type !== "rectangle")
       throw new Error(`Select one rectangle as ${name} and run again.`);
-    return { box, revision };
+    return { box, board };
   }
   throw new Error("Board kept changing during the read. Run again for a fresh selection.");
+}
+
+function makeCache(box: Rectangle, board: Snapshot): Rectangle {
+  const size = { width: 160, height: 80 };
+  const gap = 80;
+  const x = box.position.x + box.size.width + gap;
+  let y = box.position.y + box.size.height + gap;
+  // Find the first free space below the box in the proposed column.
+  const boxes = board.objects.filter((o) => o.type === "rectangle");
+  for (const other of boxes.sort((a, b) => a.position.y - b.position.y)) {
+    if (other.position.y >= y + size.height + gap) break;
+    if (other.position.x < x + size.width && other.position.x + other.size.width > x)
+      y = Math.max(y, other.position.y + other.size.height + gap);
+  }
+  return { type: "rectangle", id: crypto.randomUUID(), label: "Cache", position: { x, y }, size };
 }
 
 async function submit(body: string) {
@@ -87,39 +102,27 @@ async function run() {
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error("PIIRTO_PORT must be an integer between 1 and 65535.");
 
-  const { box, revision } = await selectedBox(name, values.session);
-  const cache = crypto.randomUUID();
+  const { box, board } = await selectedBox(name, values.session);
+  const cache = makeCache(box, board);
   const batch: Batch = {
     requestId: crypto.randomUUID(),
-    baseRevision: revision,
+    baseRevision: board.revision,
     operations: [
       { op: "patch", id: box.id, patch: { field: "label", value: values.label } },
-      {
-        op: "create",
-        object: {
-          type: "rectangle",
-          id: cache,
-          label: "Cache",
-          position: {
-            x: box.position.x + box.size.width + 80,
-            y: box.position.y + box.size.height + 80,
-          },
-          size: { width: 160, height: 80 },
-        },
-      },
+      { op: "create", object: cache },
       {
         op: "create",
         object: {
           type: "arrow",
           id: crypto.randomUUID(),
-          endpoints: { from: box.id, to: cache },
+          endpoints: { from: box.id, to: cache.id },
         },
       },
     ],
   };
   const body = JSON.stringify(batch);
   console.log(
-    `At revision ${revision}, rename ${name}’s selection ${JSON.stringify(box.label)} to ${JSON.stringify(values.label)} and connect a new Cache.`,
+    `At revision ${board.revision}, rename ${name}’s selection ${JSON.stringify(box.label)} to ${JSON.stringify(values.label)} and connect a new Cache.`,
   );
   console.log(body);
   if (values.pause) {
