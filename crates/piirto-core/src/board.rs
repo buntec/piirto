@@ -151,6 +151,7 @@ struct State {
 #[derive(Clone, Debug)]
 struct Versions {
     created: u64,
+    is_rectangle: bool,
     fields: HashMap<Field, u64>,
     deleted: Option<u64>,
 }
@@ -174,6 +175,7 @@ impl State {
                     object.id().into(),
                     Versions {
                         created: next,
+                        is_rectangle: matches!(object, Object::Rectangle { .. }),
                         fields: HashMap::new(),
                         deleted: None,
                     },
@@ -220,17 +222,20 @@ impl State {
     }
 
     fn validate(&self, object: &Object, base: u64) -> Result<(), EditError> {
-        object.validate(&self.snapshot)?;
-        if let Object::Arrow { endpoints, .. } = object {
-            for id in [&endpoints.from, &endpoints.to] {
-                let created = self.versions[id].created;
-                // A reference may target a rectangle just created in this batch.
-                if created > base && created <= self.snapshot.revision {
-                    return Err(self.conflict(id, None, created));
+        let concurrent = |rev| base < rev && rev <= self.snapshot.revision;
+        object.validate(&self.snapshot, |id| {
+            let Some(v) = self.versions.get(id).filter(|v| v.is_rectangle) else {
+                return Ok(());
+            };
+            // Only a rectangle visible at the base can have disappeared concurrently.
+            match v.deleted {
+                Some(deleted) if v.created <= base && concurrent(deleted) => {
+                    Err(self.conflict(id, None, deleted))
                 }
+                None if concurrent(v.created) => Err(self.conflict(id, None, v.created)),
+                _ => Ok(()),
             }
-        }
-        Ok(())
+        })
     }
 
     fn check_write(&self, id: &str, field: Option<Field>, base: u64) -> Result<(), EditError> {
@@ -244,15 +249,11 @@ impl State {
             .on(id)
         };
         let versions = self.versions.get(id).ok_or_else(missing)?;
-        if let Some(deleted) = versions.deleted {
-            if deleted > base && deleted <= revision {
-                return Err(self.conflict(id, field, deleted));
-            }
-            return Err(missing());
-        }
-        let changed = match field {
-            Some(field) => versions.fields.get(&field).copied(),
-            None => versions.fields.values().copied().max(),
+        let changed = match (versions.deleted, field) {
+            (Some(deleted), _) if deleted <= base => return Err(missing()),
+            (Some(deleted), _) => Some(deleted),
+            (None, Some(field)) => versions.fields.get(&field).copied(),
+            (None, None) => versions.fields.values().copied().max(),
         }
         .unwrap_or(versions.created);
         if changed > revision {

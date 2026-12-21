@@ -226,6 +226,26 @@ fn failed_delete_batch_leaves_attached_arrows_and_their_versions_intact() {
 }
 
 #[test]
+fn writes_after_a_direct_or_cascaded_delete_overlap_in_the_same_batch() {
+    let mut board = seeded();
+    for (id, second) in [
+        ("api-db", delete("api-db")),
+        ("api", delete("api")),
+        ("api", patch("api", Patch::Label("Gateway".into()))),
+        (
+            "api-db",
+            patch("api-db", Patch::Endpoints(endpoints("db", "api"))),
+        ),
+    ] {
+        let batch = edit(1, vec![delete("api"), second]);
+        let error = rejected(&mut board, human("ada"), batch, ErrorCode::InvalidPatch);
+        assert_eq!(error.operation_index, Some(1));
+        assert_eq!(error.object_id.as_deref(), Some(id));
+        assert!(error.message.contains("overlapping writes"));
+    }
+}
+
+#[test]
 fn stale_delete_protects_the_target_and_any_new_or_edited_arrows() {
     let mut board = seeded();
     board.apply(human("bob"), batch(MOVE)).unwrap();
@@ -284,6 +304,81 @@ fn validate_arrow_endpoints_on_create_and_patch() {
         ErrorCode::Conflict,
     );
     assert_eq!(error.object_id.as_deref(), Some("cache"));
+}
+
+#[test]
+fn arrow_create_and_retarget_report_the_concurrent_endpoint_deletion_after_restart() {
+    let mut board = seeded();
+    board.apply(agent(), batch(AGENT)).unwrap();
+    board
+        .apply(human("ada"), edit(2, vec![delete("cache")]))
+        .unwrap();
+    board.apply(human("bob"), batch(MOVE)).unwrap();
+    let mut board = Board::restore(&board.save().unwrap()).unwrap();
+
+    for operation in [
+        Operation::Create {
+            object: Object::Arrow {
+                id: "cache-db".into(),
+                endpoints: endpoints("cache", "db"),
+            },
+        },
+        patch("api-db", Patch::Endpoints(endpoints("api", "cache"))),
+    ] {
+        let error = rejected(
+            &mut board,
+            agent(),
+            edit(2, vec![operation]),
+            ErrorCode::Conflict,
+        );
+        assert_eq!(error.object_id.as_deref(), Some("cache"));
+        assert_eq!(error.changed_at, Some(3));
+        assert_eq!(error.field, None);
+    }
+}
+
+#[test]
+fn deleted_endpoints_must_have_been_valid_rectangles_at_the_base_to_conflict() {
+    let mut board = seeded();
+    board.apply(agent(), batch(AGENT)).unwrap();
+    board
+        .apply(
+            human("ada"),
+            edit(2, vec![delete("cache"), delete("underline")]),
+        )
+        .unwrap();
+    board.apply(human("bob"), batch(MOVE)).unwrap();
+    for (base, from, to) in [
+        (4, "api", "cache"),     // deleted before the read
+        (3, "api", "cache"),     // deleted at the base revision
+        (1, "api", "cache"),     // created and deleted after the read
+        (2, "api", "underline"), // deleted stroke
+        (2, "api", "api-cache"), // cascaded arrow
+        (2, "cache", "cache"),   // self-loop
+    ] {
+        let retarget = patch("api-db", Patch::Endpoints(endpoints(from, to)));
+        let error = rejected(
+            &mut board,
+            agent(),
+            edit(base, vec![retarget]),
+            ErrorCode::InvalidReference,
+        );
+        assert_eq!(error.object_id.as_deref(), Some("api-db"));
+        assert_eq!(error.changed_at, None);
+    }
+
+    let blank = Operation::Create {
+        object: Object::Arrow {
+            id: " ".into(),
+            endpoints: endpoints("api", "cache"),
+        },
+    };
+    rejected(
+        &mut board,
+        agent(),
+        edit(2, vec![blank]),
+        ErrorCode::InvalidId,
+    );
 }
 
 #[test]

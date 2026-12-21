@@ -77,7 +77,11 @@ impl Object {
         Ok(())
     }
 
-    pub(crate) fn validate(&self, snapshot: &Snapshot) -> Result<(), EditError> {
+    pub(crate) fn validate(
+        &self,
+        snapshot: &Snapshot,
+        check_endpoint_history: impl Fn(&str) -> Result<(), EditError>,
+    ) -> Result<(), EditError> {
         let error = |code, message| EditError::new(code, snapshot.revision, message).on(self.id());
         if self.id().trim().is_empty() {
             return Err(error(ErrorCode::InvalidId, "object ID cannot be blank"));
@@ -117,6 +121,7 @@ impl Object {
                     ));
                 }
                 for id in [&endpoints.from, &endpoints.to] {
+                    check_endpoint_history(id)?;
                     if !matches!(snapshot.get(id), Some(Self::Rectangle { .. })) {
                         return Err(error(
                             ErrorCode::InvalidReference,
@@ -195,7 +200,9 @@ impl<'de> Deserialize<'de> for Snapshot {
                     object.id()
                 )));
             }
-            object.validate(&snapshot).map_err(de::Error::custom)?;
+            object
+                .validate(&snapshot, |_| Ok(()))
+                .map_err(de::Error::custom)?;
         }
         Ok(snapshot)
     }

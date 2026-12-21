@@ -73,7 +73,14 @@ including ID reservations. A future base revision fails.
 Avoid overlapping writes in a batch. A create or delete covers the whole
 object. Each patch writes one field at most once, even if the value is
 unchanged. For a multi-selection delete, omit arrows already covered by
-a rectangle deletion.
+a rectangle deletion. Patching or deleting an object already removed in the
+same batch returns `invalidPatch`, including for arrows removed by a cascade.
+
+When creating or retargeting an arrow, a rectangle that existed at the
+base revision and was subsequently deleted by another batch causes a
+`conflict`. The error names the rectangle and its deletion revision.
+An endpoint already absent at the base and still missing, or an ID for
+another object type, gives `invalidReference` on the arrow.
 
 ## Outcomes and recovery
 
