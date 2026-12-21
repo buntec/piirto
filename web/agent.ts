@@ -3,17 +3,25 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import type { Batch, Presence, Snapshot } from "./editor/model";
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    pause: { type: "boolean" },
-    session: { type: "string" },
-    label: { type: "string", default: "Public API" },
-  },
-});
-const [name] = positionals;
+const usage = "Usage: node web/agent.ts NAME [--pause] [--session ID] [--label TEXT]";
 const port = Number(process.env.PIIRTO_PORT ?? 8787);
 const api = `http://127.0.0.1:${port}/api`;
+
+function parseOptions() {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        pause: { type: "boolean" },
+        session: { type: "string" },
+        label: { type: "string", default: "Public API" },
+      },
+    });
+  } catch {
+    throw new Error(usage);
+  }
+}
 
 async function read(path: string) {
   const response = await fetch(api + path);
@@ -22,10 +30,10 @@ async function read(path: string) {
   return result;
 }
 
-async function selectedBox() {
+async function selectedBox(name: string, session?: string) {
   const sessions: Pick<Presence, "actor" | "sessionId">[] = await read("/sessions");
   const matches = sessions.filter(
-    (s) => s.actor.id === name && (values.session === undefined || values.session === s.sessionId),
+    (s) => s.actor.id === name && (session === undefined || session === s.sessionId),
   );
   if (!matches.length) throw new Error(`No matching session for ${name}. Open their board first.`);
   if (matches.length > 1) {
@@ -64,10 +72,17 @@ async function submit(body: string) {
 }
 
 async function run() {
-  if (positionals.length !== 1 || !/^[A-Za-z0-9_.-]{1,64}$/.test(name))
-    throw new Error("Usage: node web/agent.ts NAME [--pause] [--session ID] [--label TEXT]");
+  const { values, positionals } = parseOptions();
+  if (values.help) {
+    console.log(usage);
+    return;
+  }
+  const [name] = positionals;
+  if (positionals.length !== 1 || !/^[A-Za-z0-9_.-]{1,64}$/.test(name)) throw new Error(usage);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error("PIIRTO_PORT must be an integer between 1 and 65535.");
 
-  const { box, revision } = await selectedBox();
+  const { box, revision } = await selectedBox(name, values.session);
   const cache = crypto.randomUUID();
   const batch: Batch = {
     requestId: crypto.randomUUID(),

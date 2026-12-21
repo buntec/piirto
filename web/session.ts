@@ -162,6 +162,7 @@ export function connect(id: string, port: number, render: (view: View) => void) 
   render(view);
   return {
     edit(batch: Batch) {
+      if (view.pending || view.rejected) return;
       remember(batch);
       void submit();
     },

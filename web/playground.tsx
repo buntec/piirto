@@ -77,6 +77,7 @@ function Feedback({
   const { error, batch } = rejected;
   const target = snapshot.objects.find((o) => o.id === error.objectId);
   const catchingUp = error.code === "conflict" && snapshot.revision < (error.revision ?? 0);
+  const deleted = !catchingUp && error.objectId !== undefined && !target;
   const op = batch.operations[0];
   const draft = op.op === "patch" && op.patch.field === "label" ? op.patch.value : undefined;
   return (
@@ -85,12 +86,17 @@ function Feedback({
         <div role="alert">
           {error.code === "conflict" ? (
             <>
-              <strong>Conflict</strong> · The {error.field ?? "object"} changed at revision{" "}
-              {error.changedAt}.
-              {catchingUp ? (
-                <> Waiting for revision {error.revision}.</>
+              <strong>Conflict</strong> ·{" "}
+              {deleted ? (
+                <>The object was deleted. Your edit conflicts with revision {error.changedAt}.</>
               ) : (
-                target?.type === "rectangle" && <> Current label “{target.label}”.</>
+                <>
+                  The {error.field ?? "object"} changed at revision {error.changedAt}.
+                </>
+              )}
+              {catchingUp && <> Waiting for revision {error.revision}.</>}
+              {!catchingUp && error.field === "label" && target?.type === "rectangle" && (
+                <> Current label “{target.label}”.</>
               )}
               {draft !== undefined && <> Your draft “{draft}”.</>} Review the board and edit again.
             </>

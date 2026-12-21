@@ -12,7 +12,9 @@ node web/demo.mjs
 
 The [launcher](../web/demo.mjs) installs the locked web packages with
 `npm ci`, builds the playground, serves it on IPv4 loopback and runs the
-locked Rust host. Allow access to npm and Cargo dependencies on first use.
+locked Rust host. From another directory, use the full path to
+`web/demo.mjs`. A relative `PIIRTO_DATA_DIR` resolves from the directory
+where you launched the demo. Allow access to npm and Cargo dependencies on first use.
 The demo itself needs no model, credentials or external service.
 
 Open the printed link for [Ada](http://127.0.0.1:5173/?id=ada) and click
@@ -51,6 +53,7 @@ PIIRTO_DATA_DIR="$data" PIIRTO_PORT=8788 PIIRTO_UI_PORT=5174 node web/demo.mjs
    once, attributed to **Agent · planner**.
 
 The script only uses the [public HTTP endpoints](host.md#http-interface).
+Run `node web/agent.ts --help` from the repository root for its options.
 Participant IDs are case-sensitive. If several sessions use `ada`, hover
 over the name in the header and pass its ID with `--session ID`. Select
 exactly one rectangle. Omit `--pause` to submit immediately. Ctrl-C while
@@ -85,8 +88,9 @@ A previously accepted request returns the original receipt with
 
 The editor shows confirmed snapshots. A drag previews locally and may
 briefly return to the previous position while saving. New edits pause
-until the pending batch is visible or rejected. A conflicting human edit
-shows the affected field and revision. Review the current board, copy
+until the pending batch is visible or rejected. Conflict feedback identifies
+the revision and reports a deleted object, a competing label with its
+current value, or another affected field. Review the current board, copy
 anything needed from **Unapplied edit**, then **Dismiss** and edit again.
 
 Stop the launcher with Ctrl-C. Leave one window open and close the other.

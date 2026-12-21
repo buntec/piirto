@@ -4,8 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page, type Route } from "@playwright/test";
 import type { Batch } from "../editor";
+import type { View } from "../session";
 
 async function start(dir: string, ui: string, port = "0") {
   const child = spawn("cargo", ["run", "--quiet", "--locked", "-p", "piirto-host"], {
@@ -51,7 +52,7 @@ const test = base.extend<{ host: Host }>({
   ],
 });
 
-function agent(host: Host, ...args: string[]) {
+function agent(host: Pick<Host, "port">, ...args: string[]) {
   const child = spawn(process.execPath, ["agent.ts", "ada", ...args], {
     env: { ...process.env, PIIRTO_PORT: host.port },
   });
@@ -186,6 +187,83 @@ test("a competing rename rejects both the script and an older human draft atomic
   expect(fresh.code, fresh.output).toBe(0);
   await expect(ada.getByLabel("Arrow from Reviewed API to Cache")).toBeAttached();
   await expect(bob.getByText("Rev 3")).toBeVisible();
+});
+
+for (const [key, action] of [
+  ["ArrowRight", "move"],
+  ["Delete", "deletion"],
+]) {
+  test(`a delayed move reports Bob's ${action} without showing a label`, async ({
+    page: ada,
+    host,
+  }) => {
+    const bob = await pair(ada, host);
+    let held: Route | undefined;
+    await ada.route("**/api/batches?*", (route) => {
+      held = route;
+    });
+    await canvas(ada).press("ArrowLeft");
+    await expect.poll(() => !!held).toBe(true);
+    await canvas(bob).getByText("API").click();
+    await bob.keyboard.press(key);
+    await expect(ada.getByText("Rev 2")).toBeVisible();
+    await held?.continue();
+    const alert = ada.getByRole("alert");
+    await expect(alert).toContainText(key === "Delete" ? "deleted" : "position changed");
+    await expect(alert).toContainText("revision 2");
+    await expect(alert).not.toContainText("Current label");
+  });
+}
+
+test("the session protects pending and rejected edits independently of the editor", async ({
+  page,
+  host,
+}) => {
+  await page.goto("/");
+  const tracked = await page.evaluate(async (port) => {
+    const path = "/session.ts";
+    const { connect }: typeof import("../session") = await import(path);
+    let onChange: ((next: View) => void) | undefined;
+    let view: View = { others: [] };
+    const session = connect("ada", port, (next) => {
+      view = next;
+      onChange?.(view);
+    });
+    function waitFor(condition: (next: View) => boolean) {
+      return new Promise<void>((resolve) => {
+        onChange = (next) => {
+          if (condition(next)) resolve();
+        };
+      });
+    }
+    await waitFor((v) => !!v.sessionId);
+    const first = { requestId: "first", baseRevision: 0, operations: [] };
+    const other = { ...first, requestId: "other" };
+    session.edit(first); // The host will reject an empty batch.
+    session.edit(other);
+    const pending = view.pending?.requestId;
+    await waitFor((v) => !!v.rejected);
+    session.edit(other);
+    session.close();
+    const saved = JSON.parse(sessionStorage.getItem(`piirto:127.0.0.1:${port}:ada`) ?? "{}");
+    return [pending, view.rejected?.batch.requestId, saved.rejected?.batch.requestId];
+  }, Number(host.port));
+  expect(tracked).toEqual(["first", "first", "first"]);
+});
+
+test("agent help, invalid flags and invalid ports produce concise guidance", async () => {
+  const help = await agent({ port: "8787" }, "--help").done;
+  expect(help.code).toBe(0);
+  expect(help.output).toContain("Usage");
+  const unknown = await agent({ port: "8787" }, "--typo").done;
+  expect(unknown.code).toBe(1);
+  expect(unknown.output).toContain("Usage");
+  expect(unknown.output).not.toContain("node:internal");
+  for (const port of ["0", "abc", "1.5", "65536"]) {
+    const invalid = await agent({ port }).done;
+    expect(invalid.code).toBe(1);
+    expect(invalid.output).toContain("PIIRTO_PORT");
+  }
 });
 
 test("the agent requires a unique participant and a selected box", async ({ page, host }) => {
