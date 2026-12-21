@@ -3,7 +3,8 @@ use axum::{
     Json,
     extract::{
         Path, Query, State, WebSocketUpgrade,
-        ws::{Message, Utf8Bytes, WebSocket},
+        rejection::QueryRejection,
+        ws::{Message, Utf8Bytes, WebSocket, rejection::WebSocketUpgradeRejection},
     },
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -11,8 +12,11 @@ use axum::{
 use piirto_core::{Actor, ActorKind, Board, Change, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
-use tokio::{sync::broadcast, time};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::{
+    sync::{OwnedSemaphorePermit, Semaphore, broadcast},
+    time,
+};
 
 const MAX_MESSAGE: usize = 16 * 1024;
 const MAX_SESSIONS: usize = 16;
@@ -20,6 +24,8 @@ const MAX_SESSIONS: usize = 16;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Participant {
+    #[serde(skip)]
+    _slot: OwnedSemaphorePermit,
     session_id: String,
     actor: Actor,
     cursor: Cursor,
@@ -74,6 +80,7 @@ impl Event<'_> {
 
 pub struct Room {
     pub board: Arc<Board>,
+    slots: Arc<Semaphore>,
     participants: Vec<Participant>,
     events: broadcast::Sender<Utf8Bytes>,
 }
@@ -82,6 +89,7 @@ impl Room {
     pub fn new(board: Board) -> Self {
         Self {
             board: Arc::new(board),
+            slots: Arc::new(Semaphore::new(MAX_SESSIONS)),
             participants: Vec::new(),
             events: broadcast::Sender::new(32),
         }
@@ -117,11 +125,10 @@ impl Room {
         &mut self,
         id: String,
         session_id: &str,
-    ) -> Option<(Utf8Bytes, broadcast::Receiver<Utf8Bytes>)> {
-        if self.participants.len() >= MAX_SESSIONS {
-            return None;
-        }
+        slot: OwnedSemaphorePermit,
+    ) -> (Utf8Bytes, broadcast::Receiver<Utf8Bytes>) {
         self.participants.push(Participant {
+            _slot: slot,
             session_id: session_id.into(),
             actor: Actor {
                 id,
@@ -140,7 +147,7 @@ impl Room {
             change: self.board.last_change(),
             participants: &self.participants,
         };
-        Some((hello.encode(), self.events.subscribe()))
+        (hello.encode(), self.events.subscribe())
     }
 
     fn update(&mut self, session_id: &str, cursor: Cursor, mut selection: Vec<String>) {
@@ -149,8 +156,14 @@ impl Room {
             .iter_mut()
             .find(|p| p.session_id == session_id)
             .unwrap();
-        // A presence update may race a delete. Never reintroduce removed IDs.
-        selection.retain(|id| self.board.snapshot().get(id).is_some());
+        // Keep the first occurrence of each live ID, even across a racing delete.
+        let snapshot = self.board.snapshot();
+        let mut seen = HashSet::new();
+        selection.retain(|id| {
+            snapshot
+                .get(id)
+                .is_some_and(|object| seen.insert(object.id()))
+        });
         if p.cursor != cursor || p.selection != selection {
             p.cursor = cursor;
             p.selection = selection;
@@ -201,25 +214,41 @@ pub struct Identity {
 
 pub async fn upgrade(
     State(app): State<App>,
-    Query(Identity { id }): Query<Identity>,
-    ws: WebSocketUpgrade,
+    identity: Result<Query<Identity>, QueryRejection>,
+    ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    if !valid_id(&id) {
+    let id = match identity {
+        Ok(Query(Identity { id })) if valid_id(&id) => id,
+        _ => {
+            return error(
+                StatusCode::BAD_REQUEST,
+                "invalidActor",
+                "Provide a valid human id",
+            );
+        }
+    };
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(rejection) => return rejection.into_response(),
+    };
+
+    // Reserve before sending 101, including upgrades still in flight. A failed
+    // upgrade drops the callback and its permit. Otherwise leave releases it.
+    let slots = app.room.lock().unwrap().slots.clone();
+    let Ok(slot) = slots.try_acquire_owned() else {
         return error(
-            StatusCode::BAD_REQUEST,
-            "invalidActor",
-            "Provide a valid human id",
+            StatusCode::SERVICE_UNAVAILABLE,
+            "tooManySessions",
+            "Room is full. Retry after a session leaves",
         );
-    }
+    };
     ws.max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |socket| async move {
             let session_id = format!("{:032x}", rand::random::<u128>());
-            let joined = app.room.lock().unwrap().join(id, &session_id);
-            if let Some((hello, events)) = joined {
-                stream(socket, &app, &session_id, hello, events).await;
-                app.room.lock().unwrap().leave(&session_id);
-            }
+            let (hello, events) = app.room.lock().unwrap().join(id, &session_id, slot);
+            stream(socket, &app, &session_id, hello, events).await;
+            app.room.lock().unwrap().leave(&session_id);
         })
 }
 

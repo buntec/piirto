@@ -117,8 +117,12 @@ submitting a new edit. Rejected batches produce no partial edits or events.
 ## Live protocol
 
 Open `ws://127.0.0.1:8787/api/live?id=ada`. Each socket owns a new human
-session, even across tabs with the same ID. The first JSON text frame
-initializes the entire view.
+session, even across tabs with the same ID. The host reserves one of 16
+slots before upgrading the connection. A full room returns HTTP 503
+`tooManySessions`. Missing, invalid or extra query parameters return
+HTTP 400 `invalidActor`. Both responses include JSON `code` and `message`
+fields. Browser WebSocket clients should back off on handshake failure
+and reset the delay on `hello`. This first frame initializes the entire view.
 
 ```json
 {
@@ -159,12 +163,13 @@ All participants, including the sender, receive a full roster on changes.
 }
 ```
 
-Presence never advances the revision. Missing objects are filtered from
-selections, including arrows removed by cascade. Leave camera and tool
+Presence never advances the revision. Selections retain the first occurrence
+of each existing ID in input order. Missing objects are filtered out,
+including arrows removed by cascade. Leave camera and tool
 state in the editor. Key the roster by session ID, including when deciding
 which participant is self.
 
-Up to 16 sessions can join. Invalid messages, binary data, frames or
+Invalid messages, binary data, frames or
 messages over 16 KiB, and selections over 64 IDs end the session. The host
 pings every 15 seconds and drops unresponsive sockets. A blocked send
 times out after 5 seconds. If a client falls behind the 32-event buffer,

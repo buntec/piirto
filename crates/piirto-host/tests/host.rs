@@ -97,6 +97,28 @@ impl Host {
         request.headers_mut().insert("Origin", UI.parse().unwrap());
         tungstenite::client(request, self.tcp()).unwrap().0
     }
+
+    fn rejected_upgrade(&self, path: &str, status: u16, code: &str) {
+        let url = format!("ws://{}{path}", self.address);
+        let mut stream = self.tcp();
+        let Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(reply))) =
+            tungstenite::client(url, &mut stream)
+        else {
+            panic!("expected HTTP rejection for {path}");
+        };
+        assert_eq!(reply.status(), status);
+        assert_eq!(reply.headers()["content-type"], "application/json");
+        // Tungstenite returns only the body bytes read alongside the headers.
+        let size = reply.headers()["content-length"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let buffered = reply.into_body().unwrap();
+        let body: Value =
+            serde_json::from_reader(buffered.as_slice().chain(stream).take(size)).unwrap();
+        assert_eq!(body["code"], code);
+    }
 }
 
 fn raw(mut stream: TcpStream, status: u16) -> String {
@@ -316,14 +338,18 @@ fn same_name_sessions_are_independent_and_deletes_prune_selection() {
     event(&mut first, "presence");
     update(
         &mut first,
-        json!({"cursor":null,"selection":["api","api-db","missing"]}),
+        json!({"cursor":null,"selection":["api-db","api","missing","api-db","api"]}),
     );
-    event(&mut second, "presence");
+    let presence = event(&mut second, "presence");
+    assert_eq!(
+        presence["participants"][0]["selection"],
+        json!(["api-db", "api"])
+    );
     update(&mut second, json!({"cursor":null,"selection":["db"]}));
     event(&mut second, "presence");
     let selection =
         |session| host.get(&format!("/api/sessions/{session}/selection"))["selection"].clone();
-    assert_eq!(selection(&id), json!(["api", "api-db"]));
+    assert_eq!(selection(&id), json!(["api-db", "api"]));
     assert_eq!(selection(&other), json!(["db"]));
 
     host.post(
@@ -346,6 +372,48 @@ fn same_name_sessions_are_independent_and_deletes_prune_selection() {
     assert_eq!(left["participants"].as_array().unwrap().len(), 1);
     assert_eq!(selection(&other), json!(["db"]));
     assert_eq!(host.get("/api/board")["revision"], 2);
+}
+
+#[test]
+fn live_query_errors_are_json_before_upgrade() {
+    let dir = TempDir::new().unwrap();
+    let host = Host::start(&dir);
+    for path in [
+        "/api/live",
+        "/api/live?id=",
+        "/api/live?id=bad%20id",
+        "/api/live?id=ada&id=bob",
+        "/api/live?id=ada&kind=agent",
+    ] {
+        host.rejected_upgrade(path, 400, "invalidActor");
+        assert_eq!(
+            response(host.request("GET", path, "", ""), 400)["code"],
+            "invalidActor"
+        );
+    }
+    assert_eq!(host.get("/api/sessions"), json!([]));
+}
+
+#[test]
+fn full_room_rejects_upgrade_until_a_session_leaves() {
+    let dir = TempDir::new().unwrap();
+    let host = Host::start(&dir);
+    let mut clients = Vec::new();
+    for count in 1..=16 {
+        let mut socket = host.connect("ada");
+        let hello = event(&mut socket, "hello");
+        assert_eq!(hello["participants"].as_array().unwrap().len(), count);
+        clients.push(socket);
+    }
+    host.rejected_upgrade("/api/live?id=bob", 503, "tooManySessions");
+    assert_eq!(host.get("/api/sessions").as_array().unwrap().len(), 16);
+
+    drop(clients.remove(0));
+    let left = event(clients.last_mut().unwrap(), "presence");
+    assert_eq!(left["participants"].as_array().unwrap().len(), 15);
+    let mut replacement = host.connect("bob");
+    let hello = event(&mut replacement, "hello");
+    assert_eq!(hello["participants"].as_array().unwrap().len(), 16);
 }
 
 #[test]
