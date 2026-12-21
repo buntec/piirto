@@ -126,7 +126,8 @@ export function Editor({
     if (label.creating) {
       submit({ op: "create", object: { ...label.box, label: value } }, label.revision);
       select(label.box.id);
-    } else if (value !== label.box.label) {
+    } else if (value !== label.box.label.replace(/\r\n?/g, "\n")) {
+      // A textarea normalizes line breaks even when the user made no changes.
       submit({ op: "patch", id: label.box.id, patch: { field: "label", value } }, label.revision);
     }
   }
@@ -381,12 +382,13 @@ export function Editor({
         </g>
       </svg>
       {editing && label && (
-        <input
+        <textarea
+          rows={2}
           className={styles.label}
           aria-label="Rectangle label"
           style={{
             left: `clamp(${labelInset}, ${camera.x + (editing.position.x + editing.size.width / 2) * camera.scale}px, 100% - ${labelInset})`,
-            top: `clamp(28px, ${camera.y + (editing.position.y + editing.size.height / 2) * camera.scale}px, 100% - 28px)`,
+            top: `clamp(36px, ${camera.y + (editing.position.y + editing.size.height / 2) * camera.scale}px, 100% - 36px)`,
             width: labelWidth,
           }}
           ref={focusLabel}
@@ -395,7 +397,7 @@ export function Editor({
           onBlur={(e) => save(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
-            if (e.key === "Enter" || e.key === "Escape") {
+            if ((e.key === "Enter" && !e.shiftKey) || e.key === "Escape") {
               e.preventDefault();
               e.stopPropagation();
               cancelLabel.current = e.key === "Escape";
@@ -421,7 +423,7 @@ export function Editor({
   );
 }
 
-function focusLabel(input: HTMLInputElement | null) {
+function focusLabel(input: HTMLTextAreaElement | null) {
   input?.focus({ preventScroll: true });
   input?.select();
 }

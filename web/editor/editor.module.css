@@ -39,6 +39,7 @@
   height: 100%;
   padding: 6px;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
   place-content: center;
   text-align: center;
   font-size: 17px;
@@ -166,13 +167,14 @@
 .label {
   position: absolute;
   max-width: calc(100% - 16px);
+  resize: none;
   transform: translate(-50%, -50%);
   font:
-    600 17px system-ui,
+    600 17px / 1.25 system-ui,
     sans-serif;
   text-align: center;
   background: white;
-  padding: 12px 6px;
+  padding: 8px 6px;
   color: inherit;
   border: 2px solid #295de8;
   border-radius: 8px;

@@ -261,6 +261,36 @@ test.describe("transformed host", () => {
     expect(new Set((await edits(page)).map((b) => b.requestId)).size).toBe(3);
   });
 
+  test("opening a multiline label preserves the original until the user edits it", async ({
+    page,
+  }) => {
+    await page.evaluate(() =>
+      window.host.apply({
+        requestId: "multiline",
+        baseRevision: 1,
+        operations: [{ op: "patch", id: "api", patch: { field: "label", value: "Public\r\nAPI" } }],
+      }),
+    );
+    const api = page.locator("[data-id=api]");
+    await api.dblclick();
+    await expect(input(page)).toHaveValue("Public\nAPI");
+    await input(page).press("Enter");
+    expect(await edits(page)).toEqual([]);
+    await page.keyboard.press("Enter");
+    await input(page).press("ArrowRight");
+    await input(page).press("Shift+Enter");
+    await page.keyboard.insertText("v2");
+    await input(page).press("Enter");
+    expect(await edits(page)).toMatchObject([
+      {
+        baseRevision: 2,
+        operations: [
+          { op: "patch", id: "api", patch: { field: "label", value: "Public\nAPI\nv2" } },
+        ],
+      },
+    ]);
+  });
+
   test("keeps the label draft and original revision through a remote move", async ({ page }) => {
     await page.locator("[data-id=api]").dblclick();
     await input(page).fill("Gateway");

@@ -9,7 +9,8 @@ titles until reload. Each board opens with a fresh view.
 
 - Choose **Rectangle** and click for a 160 by 80 box or drag for a custom
   size. Enter a label and press Enter or leave the field to submit both
-  together. Escape cancels. Double-click a box or use **Edit label** to rename.
+  together. Shift+Enter inserts a line break. Escape cancels.
+  Double-click a box or use **Edit label** to rename.
 - Choose **Arrow** and click two different rectangles in order, or drag
   from one to the other. Move either box to move the attached end.
 - Choose **Ink** and drag to draw. Use **Select** to drag boxes and strokes.
