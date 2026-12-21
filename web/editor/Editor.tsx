@@ -34,6 +34,7 @@ const nobody: Presence[] = [];
 
 export function Editor({
   snapshot,
+  readOnly = false,
   presence = nobody,
   onEdit,
   onSelectionChange,
@@ -125,7 +126,7 @@ export function Editor({
     setLabel({ box: rectangle, creating: true, revision: base });
   }
   function rename() {
-    if (selected?.type === "rectangle") {
+    if (!readOnly && selected?.type === "rectangle") {
       choose("select");
       setLabel({ box: selected, creating: false, revision });
     }
@@ -142,7 +143,7 @@ export function Editor({
     }
   }
   function remove() {
-    if (!selected) return;
+    if (readOnly || !selected) return;
     canvas.current?.focus({ preventScroll: true });
     submit({ op: "delete", id: selected.id });
   }
@@ -151,6 +152,8 @@ export function Editor({
     if (active.current || !e.isPrimary || (e.button !== 0 && e.button !== 1)) return;
     const svg = e.currentTarget;
     svg.focus({ preventScroll: true });
+    // Focusing the canvas may itself submit a label and start a save.
+    if (label) return;
     const local = localPoint(svg, e);
     const start = world(local, camera);
     const base = { input: e.pointerId, revision, start, end: start };
@@ -161,8 +164,10 @@ export function Editor({
       update({ ...base, kind: "pan", camera, start: local, end: local });
     } else if (tool === "select") {
       select(hit?.id);
-      if (!hit || hit.type === "arrow") return;
+      if (readOnly || !hit || hit.type === "arrow") return;
       update({ ...base, kind: "move", original: hit });
+    } else if (readOnly) {
+      return;
     } else if (tool === "arrow") {
       const target = rectangleAt(objects, start);
       if (!target) {
@@ -275,6 +280,7 @@ export function Editor({
     if (g && g.input !== key) return;
     if (key === "Delete" || key === "Backspace") remove();
     else if (key === "Enter") {
+      if (readOnly) return;
       if (tool === "rectangle") createBox(world(midpoint(), camera));
       else if (tool === "arrow" && selected?.type === "rectangle") {
         if (from) connect(from, selected);
@@ -291,7 +297,7 @@ export function Editor({
       const delta = directions[key];
       if (tool === "pan" || !selected)
         setCamera({ ...camera, x: camera.x + delta.x, y: camera.y + delta.y });
-      else if (selected.type !== "arrow") {
+      else if (selected.type !== "arrow" && (!readOnly || g)) {
         if (g?.kind === "move") {
           update({ ...g, end: { x: g.end.x + delta.x, y: g.end.y + delta.y } });
         } else if (!e.repeat) {
@@ -328,6 +334,7 @@ export function Editor({
         : undefined;
   function hint() {
     if (label) return "Enter to save · Esc to cancel";
+    if (readOnly) return "View only · Middle-drag to pan";
     if (tool === "arrow")
       return from
         ? "Choose the destination rectangle"
@@ -344,7 +351,14 @@ export function Editor({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Delegate Escape from focusable editor controls without adding another tab stop.
     <div className={styles.editor} onKeyDown={escapeTool}>
-      <Toolbar tool={tool} choose={choose} rename={rename} remove={remove} selected={selected} />
+      <Toolbar
+        tool={tool}
+        choose={choose}
+        rename={rename}
+        remove={remove}
+        selected={selected}
+        readOnly={readOnly}
+      />
       <svg
         className={styles.canvas}
         ref={canvas}
@@ -444,7 +458,7 @@ export function Editor({
           }}
         />
       )}
-      {!objects.length && tool === "select" && !label && !preview && (
+      {!readOnly && !objects.length && tool === "select" && !label && !preview && (
         <Empty add={() => createBox(world(midpoint(), camera))} />
       )}
       <div className={styles.hint} role="status">

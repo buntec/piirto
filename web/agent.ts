@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+import { createInterface } from "node:readline/promises";
+import { parseArgs } from "node:util";
+import type { Batch, Presence, Snapshot } from "./editor/model";
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    pause: { type: "boolean" },
+    session: { type: "string" },
+    label: { type: "string", default: "Public API" },
+  },
+});
+const [name] = positionals;
+const port = Number(process.env.PIIRTO_PORT ?? 8787);
+const api = `http://127.0.0.1:${port}/api`;
+
+async function read(path: string) {
+  const response = await fetch(api + path);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.message);
+  return result;
+}
+
+async function selectedBox() {
+  const sessions: Pick<Presence, "actor" | "sessionId">[] = await read("/sessions");
+  const matches = sessions.filter(
+    (s) => s.actor.id === name && (values.session === undefined || values.session === s.sessionId),
+  );
+  if (!matches.length) throw new Error(`No matching session for ${name}. Open their board first.`);
+  if (matches.length > 1) {
+    throw new Error(
+      `Several sessions for ${name}. Pass --session with one of ${matches.map((s) => s.sessionId).join(", ")}.`,
+    );
+  }
+  const path = `/sessions/${encodeURIComponent(matches[0].sessionId)}/selection`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { selection, revision } = await read(path);
+    const board: Snapshot = await read("/board");
+    if (revision !== board.revision) continue;
+    const box = board.objects.find((o) => o.id === selection[0]);
+    if (selection.length !== 1 || box?.type !== "rectangle")
+      throw new Error(`Select one rectangle as ${name} and run again.`);
+    return { box, revision };
+  }
+  throw new Error("Board kept changing during the read. Run again for a fresh selection.");
+}
+
+async function submit(body: string) {
+  const endpoint = `${api}/batches?id=planner&kind=agent`;
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(10000),
+    });
+    return { ok: response.ok, result: await response.json() };
+  } catch {
+    throw new Error(
+      `Outcome unknown. Retry the exact JSON printed above at ${endpoint} (see docs/demo.md).`,
+    );
+  }
+}
+
+async function run() {
+  if (positionals.length !== 1 || !/^[A-Za-z0-9_.-]{1,64}$/.test(name))
+    throw new Error("Usage: node web/agent.ts NAME [--pause] [--session ID] [--label TEXT]");
+
+  const { box, revision } = await selectedBox();
+  const cache = crypto.randomUUID();
+  const batch: Batch = {
+    requestId: crypto.randomUUID(),
+    baseRevision: revision,
+    operations: [
+      { op: "patch", id: box.id, patch: { field: "label", value: values.label } },
+      {
+        op: "create",
+        object: {
+          type: "rectangle",
+          id: cache,
+          label: "Cache",
+          position: {
+            x: box.position.x + box.size.width + 80,
+            y: box.position.y + box.size.height + 80,
+          },
+          size: { width: 160, height: 80 },
+        },
+      },
+      {
+        op: "create",
+        object: {
+          type: "arrow",
+          id: crypto.randomUUID(),
+          endpoints: { from: box.id, to: cache },
+        },
+      },
+    ],
+  };
+  const body = JSON.stringify(batch);
+  console.log(
+    `At revision ${revision}, rename ${name}’s selection ${JSON.stringify(box.label)} to ${JSON.stringify(values.label)} and connect a new Cache.`,
+  );
+  console.log(body);
+  if (values.pause) {
+    const lines = createInterface({ input: process.stdin });
+    console.log("Move or rename the box, then press Enter to submit. Ctrl-C cancels.");
+    const first = await lines[Symbol.asyncIterator]().next();
+    lines.close();
+    if (first.done) throw new Error("Cancelled before submission.");
+  }
+  const { ok, result } = await submit(body);
+  if (ok) {
+    console.log("Accepted", result);
+  } else if (result.code === "conflict") {
+    console.error(
+      `Conflict on ${JSON.stringify(result.objectId)} (${result.field ?? "object"}) at revision ${result.changedAt}. No edits applied.`,
+    );
+    const current: Snapshot = await read("/board");
+    const target = current.objects.find((o) => o.id === box.id);
+    console.error(
+      `Read revision ${current.revision}. ${target?.type === "rectangle" ? `Current label ${JSON.stringify(target.label)}` : "Box deleted"}.`,
+    );
+    console.error(
+      `Review the change. To reread the selection and prepare a new batch, run PIIRTO_PORT=${port} node web/agent.ts ${name} --pause${values.session ? ` --session ${values.session}` : ""}`,
+    );
+    process.exitCode = 2;
+  } else throw new Error(result.message);
+}
+
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

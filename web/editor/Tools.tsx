@@ -27,12 +27,14 @@ export function Toolbar({
   rename,
   remove,
   selected,
+  readOnly,
 }: {
   tool: Tool;
   choose: (tool: Tool) => void;
   rename: () => void;
   remove: () => void;
   selected?: BoardObject;
+  readOnly: boolean;
 }) {
   return (
     <div
@@ -55,7 +57,8 @@ export function Toolbar({
           title={name}
           aria-label={name}
           aria-pressed={tool === value}
-          tabIndex={tool === value ? 0 : -1}
+          disabled={readOnly && value !== "select" && value !== "pan"}
+          tabIndex={(readOnly && tool !== "pan" ? "select" : tool) === value ? 0 : -1}
           onClick={() => choose(value)}
         >
           <Icon aria-hidden size={19} />
@@ -68,7 +71,7 @@ export function Toolbar({
         aria-label="Edit label"
         title="Edit label"
         tabIndex={-1}
-        disabled={selected?.type !== "rectangle"}
+        disabled={readOnly || selected?.type !== "rectangle"}
         onClick={rename}
       >
         <Type aria-hidden size={19} />
@@ -78,7 +81,7 @@ export function Toolbar({
         aria-label="Delete"
         title="Delete"
         tabIndex={-1}
-        disabled={!selected}
+        disabled={readOnly || !selected}
         onClick={remove}
       >
         <Trash2 aria-hidden size={18} />
