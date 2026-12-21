@@ -203,7 +203,8 @@ the journal and syncs the directory on Unix before publishing and replying.
 If directory sync fails after replacement, the process exits without an
 acknowledgment. Restart and retry the same batch. Startup replays the
 journal to restore conflict checks and receipts. Invalid history stops
-startup. Journal rewrites and replay grow with edit history. There is no
+startup, as does a symbolic link or other non-regular file at `board.json`.
+Journal rewrites and replay grow with edit history. There is no
 compaction. Use a fresh directory for a new demo.
 
 Run `cargo test --locked -p piirto-host` to exercise the actual binary on

@@ -26,7 +26,15 @@ impl Journal {
         lock.try_lock().map_err(io::Error::from)?;
 
         let path = dir.join("board.json");
-        let board = match fs::metadata(&path) {
+        // Atomic replacement acts on the directory entry itself. Following
+        // a link here would read one file and replace a different entry.
+        let board = match fs::symlink_metadata(&path) {
+            Ok(info) if !info.is_file() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "board.json must be a regular file",
+                ));
+            }
             Ok(info) if info.len() > MAX_JOURNAL as u64 => {
                 return Err(io::Error::new(
                     io::ErrorKind::FileTooLarge,
@@ -81,5 +89,15 @@ mod tests {
         fs::write(&path, b"truncated").unwrap();
         assert!(open().is_err());
         assert_eq!(fs::read(path).unwrap(), b"truncated");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_journal_link_is_not_a_new_board() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("board.json");
+        std::os::unix::fs::symlink("missing.json", &path).unwrap();
+        assert!(Journal::open(dir.path().to_owned()).is_err());
+        assert!(path.is_symlink());
     }
 }
