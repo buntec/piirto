@@ -166,14 +166,28 @@ test("two people and an agent share one durable diagram", async ({
   };
   const selection = (id: string) => read(`sessions/${id}/selection`);
   const expectGone = async (id: string) => {
-    const response = await request.get(`${host.origin}/api/sessions/${id}/selection`);
-    expect(response.status()).toBe(404);
-    expect(await response.json()).toMatchObject({ code: "unknownSession" });
+    // The replacement socket can join before the old one finishes closing.
+    await expect(async () => {
+      const response = await request.get(`${host.origin}/api/sessions/${id}/selection`);
+      expect(response.status()).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "unknownSession" });
+    }).toPass({ timeout: 5000 });
   };
   expect(await read("board")).toEqual({ version: 1, revision: 0, objects: [] });
   // Give Bob an independent context and put him first in the roster.
   // The agent must resolve Ada and her selection even when neither is first.
   const bob = await browser.newPage();
+  // Cut the socket before Bob receives his competing rename. The open tab
+  // must advance from revision 5 using the next hello, without a page reload.
+  await bob.routeWebSocket(/\/api\/live\?/, (client) => {
+    const server = client.connectToServer();
+    server.onMessage(async (message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.type === "board" && frame.snapshot.revision === 6) {
+        await Promise.all([client.close(), server.close()]);
+      } else client.send(message);
+    });
+  });
   await bob.goto(url(host, "bob"));
   await expect(bob.getByText("Live", { exact: true })).toBeVisible();
   await ada.goto(url(host));
@@ -288,18 +302,26 @@ test("two people and an agent share one durable diagram", async ({
   }
   await replay();
   const final = await expectDiagram(ada, api, "Private API", 6);
-  expect(await expectDiagram(bob, api, "Private API", 6)).toEqual(final);
+  const reconnected = await test.step("Bob recovers the missed rename on reconnect", async () => {
+    expect(await expectDiagram(bob, api, "Private API", 6)).toEqual(final);
+    await expect(tool(bob, "Rectangle")).toBeEnabled();
+    const current = await sessionId(bob);
+    expect(current).not.toBe(bobSession);
+    await expectGone(bobSession);
+    await expect.poll(() => selection(current)).toMatchObject({ selection: [api], revision: 6 });
+    return current;
+  });
 
   const rejoined = await test.step("Bob leaves and rejoins without his old selection", async () => {
     await expect(ada.locator(`[data-id="${api}"] text`)).toHaveText("bob");
     await bob.goto("about:blank");
     await expect(roster(ada)).not.toContainText("bob");
     await expect(canvas(ada).locator("text")).toHaveCount(0);
-    await expectGone(bobSession);
+    await expectGone(reconnected);
     await bob.goto(url(host, "bob"));
     expect(await expectDiagram(bob, api, "Private API", 6)).toEqual(final);
     const rejoined = await sessionId(bob);
-    expect(rejoined).not.toBe(bobSession);
+    expect(rejoined).not.toBe(reconnected);
     expect(await selection(rejoined)).toMatchObject({ selection: [], revision: 6 });
     await canvas(bob).getByText("Database").click();
     await expect(ada.locator('[aria-label="Database"] text')).toHaveText("bob");
