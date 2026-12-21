@@ -481,6 +481,21 @@ fn distinct_fields_can_share_a_batch_but_overlapping_or_mistyped_writes_fail() {
 }
 
 #[test]
+fn blank_patch_and_delete_ids_are_invalid_even_in_a_stale_batch() {
+    let mut board = seeded();
+    for operation in [patch(" ", Patch::Label("Gateway".into())), delete("")] {
+        let error = rejected(
+            &mut board,
+            agent(),
+            edit(0, vec![operation]),
+            ErrorCode::InvalidId,
+        );
+        assert_eq!(error.operation_index, Some(0));
+        assert!(error.object_id.unwrap().trim().is_empty());
+    }
+}
+
+#[test]
 fn malformed_batches_and_untrusted_actor_fields_are_rejected() {
     let mut board = seeded();
     rejected(&mut board, human(" "), batch(MOVE), ErrorCode::InvalidId);

@@ -243,6 +243,7 @@ impl State {
 
     fn check_write(&self, id: &str, field: Option<Field>, base: u64) -> Result<(), EditError> {
         let revision = self.snapshot.revision;
+        validate_object_id(id, revision)?;
         let missing = || {
             EditError::new(
                 ErrorCode::UnknownObject,

@@ -50,6 +50,15 @@ pub enum Object {
     },
 }
 
+pub(crate) fn validate_object_id(id: &str, revision: u64) -> Result<(), EditError> {
+    if id.trim().is_empty() {
+        return Err(
+            EditError::new(ErrorCode::InvalidId, revision, "object ID cannot be blank").on(id),
+        );
+    }
+    Ok(())
+}
+
 impl Object {
     pub fn id(&self) -> &str {
         match self {
@@ -87,10 +96,8 @@ impl Object {
         snapshot: &Snapshot,
         check_endpoint_history: impl Fn(&str) -> Result<(), EditError>,
     ) -> Result<(), EditError> {
+        validate_object_id(self.id(), snapshot.revision)?;
         let error = |code, message| EditError::new(code, snapshot.revision, message).on(self.id());
-        if self.id().trim().is_empty() {
-            return Err(error(ErrorCode::InvalidId, "object ID cannot be blank"));
-        }
         match self {
             Self::Rectangle { position, size, .. } => {
                 let right = position.x + size.width;
