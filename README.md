@@ -59,3 +59,15 @@ Choose **Add rectangle** to start drawing or **Try example** to edit the
 [core snapshot](fixtures/snapshot.json). Both boards live in memory until
 reload. See the [editor guide](docs/editor.md) for controls, embedding and
 browser tests.
+
+## Development shortcuts
+
+With [just](https://github.com/casey/just) installed, run `just` at the root
+to list recipes. Use `just setup` to fetch locked dependencies and install
+Playwright Chromium, then `just verify` to run the CI checks. To focus on
+one test, try `just test-rust competing_rename` or
+`just test-web -g "a competing rename"`.
+
+`just demo` works without setup. Run `just agent ada --pause` in another
+terminal. The same `PIIRTO_PORT`, `PIIRTO_UI_PORT` and `PIIRTO_DATA_DIR`
+settings apply as in the [demo guide](docs/demo.md).
