@@ -13,14 +13,37 @@ run one command from the repository root.
 node web/demo.mjs
 ```
 
-Open [Ada's board](http://127.0.0.1:5173/?id=ada) and choose **Open as bob**.
-Draw and select an API rectangle as Ada. In another terminal run
-`node web/agent.ts ada --pause`. As Bob, move the API before pressing Enter
-in the terminal. Both tabs should show Public API and a connected Cache.
+1. Open [Ada's board](http://127.0.0.1:5173/?id=ada) and choose **Open as bob**.
+   As Ada, draw two rectangles labeled API and Database. Choose **Arrow**,
+   click API then Database, and click API again to select it. Zoom in as Ada.
+2. When Bob sees Ada's name on API, run `node web/agent.ts ada --pause`
+   in another terminal. At the prompt, drag API a little to the right as Bob.
+   Wait for Ada to see the move, then press Enter in the terminal. Both views
+   should show **Public API** connected to Database and Cache in one
+   **Agent · planner** revision. Only Ada's view should be zoomed.
+3. Run `node web/agent.ts ada --pause --label Gateway`. While paused, have
+   Bob double-click Public API and rename it Private API. After Ada sees the
+   change, press Enter in the terminal. Expect a label conflict and no extra Cache.
+4. Stop the launcher with Ctrl-C, close Bob's tab and restart with the same
+   command. Ada should reconnect to the saved diagram without Bob's presence.
 
-The [demo guide](docs/demo.md) walks through a competing rename, retries,
-and restart. Everything runs on loopback with self-declared demo identities.
-No model account or external service is needed.
+The [demo guide](docs/demo.md) covers isolated storage and exact retries.
+Everything runs on loopback with self-declared demo identities. No model
+account or external service is needed.
+
+### Verify the workflow
+
+From the repository root, run the Chromium regression with the same prerequisites.
+
+```sh
+cd web && npm ci && npx playwright install chromium && npm test -- -g "two people and an agent"
+```
+
+Playwright starts the UI on port 5289, a Rust host with temporary storage,
+two independent browser contexts and the real agent script. The test also
+replays the accepted batch before and after restart. It leaves your demo
+board untouched. See [editor checks](docs/editor.md#checks) for Linux
+browser dependencies and the full suite.
 
 ## Board core
 
