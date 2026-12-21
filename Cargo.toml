@@ -1,3 +1,3 @@
 [workspace]
-members = ["crates/piirto-core"]
+members = ["crates/piirto-core", "crates/piirto-host"]
 resolver = "3"
