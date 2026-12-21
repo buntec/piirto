@@ -1,0 +1,9 @@
+{
+  "code": "conflict",
+  "message": "object changed at revision 2. Read the current snapshot before retrying",
+  "revision": 2,
+  "operationIndex": 0,
+  "objectId": "api",
+  "field": "label",
+  "changedAt": 2
+}

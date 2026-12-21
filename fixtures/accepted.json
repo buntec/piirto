@@ -1,0 +1,8 @@
+{
+  "change": {
+    "revision": 3,
+    "actor": { "id": "planner", "kind": "agent" },
+    "requestId": "agent-add-cache"
+  },
+  "replayed": false
+}
