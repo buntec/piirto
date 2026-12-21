@@ -11,7 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use live::Room;
-use piirto_core::{Actor, Batch, ErrorCode};
+use piirto_core::{Actor, Batch, ErrorCode, Operation};
 use serde_json::json;
 use std::{
     env, io,
@@ -189,10 +189,22 @@ async fn submit(
 }
 
 fn commit(room: &Mutex<Room>, journal: &mut Journal, actor: Actor, batch: Batch) -> Response {
+    let oversized_id = batch
+        .operations
+        .iter()
+        .any(|op| matches!(op, Operation::Create { object } if !live::selectable_id(object.id())));
     let current = room.lock().unwrap().board.clone();
     let mut candidate = (*current).clone();
     let outcome = match candidate.apply(actor, batch) {
+        // Honor existing receipts even if an earlier host allowed larger IDs.
         Ok(outcome) if outcome.replayed => return Json(outcome).into_response(),
+        Ok(_) if oversized_id => {
+            return error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "tooLarge",
+                "New object IDs must fit in 240 bytes as JSON strings",
+            );
+        }
         Ok(outcome) => outcome,
         Err(edit) => {
             let status = match edit.code {

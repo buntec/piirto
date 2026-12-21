@@ -99,6 +99,10 @@ same actor and batch, including the request ID. Even after restart, a
 replay returns the original change without publishing it again. Use
 snapshots for current state. An older receipt must never rewind a client.
 
+Keep each new object ID within 240 bytes when encoded as a compact JSON
+string, including quotes and escapes. This lets a selection of 64 objects
+fit in a single presence message. UUIDs fit comfortably.
+
 Errors from the edit endpoint include a JSON `code` and `message`.
 
 | Status | Meaning |
@@ -106,7 +110,8 @@ Errors from the edit endpoint include a JSON `code` and `message`.
 | 400 | `invalidActor` or `invalidJson`, including unknown or duplicate batch fields |
 | 403 | Host or origin rejected |
 | 409 | `conflict`, `futureRevision` or `requestIdReused` |
-| 413 / 415 | Over 256 KiB or 256 operations / missing or unsupported JSON content type |
+| 413 | Over 256 KiB per batch, 256 operations or 240 encoded bytes per new object ID |
+| 415 | Missing or unsupported JSON content type |
 | 422 | Other board validation errors |
 | 500 / 507 | Storage failure / next journal would exceed 8 MiB |
 

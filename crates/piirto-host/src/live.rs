@@ -23,8 +23,15 @@ use tokio::{
 };
 
 const MAX_MESSAGE: usize = 16 * 1024;
+const MAX_SELECTION: usize = 64;
+// Leave room for the cursor, keys and separators in a full selection.
+const MAX_ID_JSON_BYTES: usize = 240;
 const MAX_SESSIONS: usize = 16;
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub fn selectable_id(id: &str) -> bool {
+    serde_json::to_vec(id).unwrap().len() <= MAX_ID_JSON_BYTES
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -278,7 +285,7 @@ async fn stream(
                     let Ok(ClientMessage::Presence { cursor, selection }) = serde_json::from_str(&text) else {
                         break (close_code::POLICY, "Invalid presence message");
                     };
-                    if selection.len() > 64 {
+                    if selection.len() > MAX_SELECTION {
                         break (close_code::POLICY, "At most 64 selected IDs");
                     }
                     app.room.lock().unwrap().update(session_id, cursor, selection);

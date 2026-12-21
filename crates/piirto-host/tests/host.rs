@@ -519,6 +519,66 @@ fn enforces_host_and_origin_on_reads_writes_and_upgrades() {
 }
 
 #[test]
+fn previous_journals_keep_receipts_for_long_ids() {
+    use piirto_core::{Actor, ActorKind, Board};
+
+    let dir = TempDir::new().unwrap();
+    let mut previous = Board::default();
+    let body = json!({
+        "requestId":"old-draw", "baseRevision":0,
+        "operations":[{"op":"create","object":{
+            "type":"stroke","id":"x".repeat(256),"points":[{"x":0,"y":0},{"x":1,"y":1}]
+        }}]
+    })
+    .to_string();
+    let ada = Actor {
+        id: "ada".into(),
+        kind: ActorKind::Human,
+    };
+    previous
+        .apply(ada, serde_json::from_str(&body).unwrap())
+        .unwrap();
+    fs::write(dir.path().join("board.json"), previous.save().unwrap()).unwrap();
+
+    let host = Host::start(&dir);
+    let retry = host.post(ADA, &body, 200);
+    assert_eq!(retry["replayed"], true);
+    assert_eq!(retry["change"]["revision"], 1);
+    assert_eq!(host.get("/api/board")["revision"], 1);
+}
+
+#[test]
+fn accepted_ids_fit_a_full_selection_even_after_json_escaping() {
+    let dir = TempDir::new().unwrap();
+    let host = Host::start(&dir);
+    let create = |id: &str| {
+        json!({
+            "op":"create","object":{"type":"stroke","id":id,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+        })
+    };
+    // Each NUL takes six bytes on the wire. Include quotes and four digits.
+    let ids: Vec<_> = (0..64)
+        .map(|i| format!("{i:04}{}", "\0".repeat(39)))
+        .collect();
+    for oversized in ["x".repeat(16 * 1024), format!("{}x", ids[0])] {
+        let batch = json!({"requestId":"draw","baseRevision":0,"operations":[create("first"),create(&oversized)]});
+        assert_eq!(host.post(ADA, &batch.to_string(), 413)["code"], "tooLarge");
+        assert_eq!(host.get("/api/board")["revision"], 0);
+    }
+
+    let operations: Vec<_> = ids.iter().map(|id| create(id)).collect();
+    let batch = json!({"requestId":"draw","baseRevision":0,"operations":operations});
+    host.post(ADA, &batch.to_string(), 200);
+    let mut ada = host.connect("ada");
+    event(&mut ada, "hello");
+    update(&mut ada, json!({"cursor":{"x":5,"y":6},"selection":ids}));
+    assert_eq!(
+        event(&mut ada, "presence")["participants"][0]["selection"],
+        json!(ids)
+    );
+}
+
+#[test]
 fn rejects_bad_json_identity_and_oversized_inputs() {
     let dir = TempDir::new().unwrap();
     let host = Host::start(&dir);
