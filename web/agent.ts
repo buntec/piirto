@@ -24,7 +24,7 @@ function parseOptions() {
 }
 
 async function read(path: string) {
-  const response = await fetch(api + path);
+  const response = await fetch(api + path, { signal: AbortSignal.timeout(10000) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message);
   return result;
@@ -69,6 +69,11 @@ async function submit(body: string) {
       `Outcome unknown. Retry the exact JSON printed above at ${endpoint} (see docs/demo.md).`,
     );
   }
+}
+
+// Quote literal values for the POSIX shell command printed after a conflict.
+function quote(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 async function run() {
@@ -131,13 +136,23 @@ async function run() {
     console.error(
       `Conflict on ${JSON.stringify(result.objectId)} (${result.field ?? "object"}) at revision ${result.changedAt}. No edits applied.`,
     );
-    const current: Snapshot = await read("/board");
-    const target = current.objects.find((o) => o.id === box.id);
+    try {
+      const current: Snapshot = await read("/board");
+      const target = current.objects.find((o) => o.id === box.id);
+      const status =
+        target?.type === "rectangle"
+          ? `Current label ${JSON.stringify(target.label)}`
+          : "Box deleted";
+      console.error(`Read revision ${current.revision}. ${status}.`);
+    } catch {
+      console.error("Could not reread the board. Check the host before trying again.");
+    }
+    const args = ["--pause", `--label=${quote(values.label)}`];
+    if (values.session) args.push(`--session=${quote(values.session)}`);
+    if (name.startsWith("-")) args.push("--", name);
+    else args.unshift(name);
     console.error(
-      `Read revision ${current.revision}. ${target?.type === "rectangle" ? `Current label ${JSON.stringify(target.label)}` : "Box deleted"}.`,
-    );
-    console.error(
-      `Review the change. To reread the selection and prepare a new batch, run PIIRTO_PORT=${port} node web/agent.ts ${name} --pause${values.session ? ` --session ${values.session}` : ""}`,
+      `Review the change. To reread the selection and prepare a new batch, run PIIRTO_PORT=${port} node web/agent.ts ${args.join(" ")}`,
     );
     process.exitCode = 2;
   } else throw new Error(result.message);

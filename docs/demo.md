@@ -69,10 +69,10 @@ Public API, type `Private API` and press Enter. Wait for the board to update
 before pressing Enter in the terminal.
 
 Expect exit code 2. The script identifies the conflicting object, field
-and revision, rereads the board and prints the current label. Bob's label
-stays. No extra cache or connector appears. Review the change before
-running the command again to prepare a fresh edit. Each invocation
-generates new IDs.
+and revision and tries to reread the current label. Bob's label stays.
+No extra cache or connector appears. Review the change before running
+the suggested command. It keeps the proposed label and pauses again
+with a fresh selection, revision and request ID.
 
 For a lost response or to verify idempotency, save just the printed JSON
 line to a private file such as `/path/to/batch.json`. Repeat the exact

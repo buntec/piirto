@@ -161,7 +161,7 @@ test("a competing rename rejects both the script and an older human draft atomic
   request,
 }) => {
   const bob = await pair(ada, host);
-  const planner = agent(host, "--pause");
+  const planner = agent(host, "--pause", "--label", "External Gateway");
   await planner.pause();
   await canvas(ada).getByText("API").dblclick();
   await label(ada).fill("Gateway");
@@ -173,7 +173,7 @@ test("a competing rename rejects both the script and an older human draft atomic
   expect(result.code, result.output).toBe(2);
   expect(result.output).toContain("(label) at revision 2");
   expect(result.output).toContain('Current label "Private API"');
-  expect(result.output).toContain("node web/agent.ts ada --pause");
+  expect(result.output).toContain("node web/agent.ts ada --pause --label='External Gateway'");
   await label(ada).press("Enter");
   await expect(ada.getByRole("alert")).toHaveText(
     /Conflict.*label.*revision 2.*Private API.*Gateway/,
