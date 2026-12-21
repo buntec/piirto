@@ -10,7 +10,7 @@
 }
 .app header,
 .app h1,
-.app header button {
+.action {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -36,11 +36,12 @@
   padding: 4px 14px;
   margin-right: auto;
 }
-.app header span {
+.local {
   font-size: 13px;
   color: #546077;
 }
-.app header button {
+.action {
+  text-decoration: none;
   color: inherit;
   font: inherit;
   font-weight: 550;
@@ -51,7 +52,7 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.app header button:hover {
+.action:hover {
   background: #f3f6fa;
 }
 @media (max-width: 670px) {
@@ -59,10 +60,121 @@
     gap: 8px;
     padding: 10px;
   }
-  .app header span {
+  .local {
     display: none;
   }
   .app header input {
     padding: 4px 6px;
+  }
+}
+
+.app .shared {
+  gap: 12px;
+}
+.shared ul {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 0 auto 0 0;
+  padding: 0;
+  overflow: auto;
+}
+.shared li,
+.activity b {
+  color: #962963;
+  background: #fceaf3;
+  padding: 5px 10px;
+  border-radius: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.shared li:first-child {
+  color: #194bc5;
+  background: #e7eeff;
+}
+.activity,
+.activity b,
+.failure {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.activity {
+  min-height: 30px;
+  font-size: 13px;
+  color: #546077;
+  min-width: 0;
+  white-space: nowrap;
+}
+.activity strong {
+  color: #914a13;
+  margin-right: 6px;
+}
+.activity strong[data-live="true"] {
+  color: #117456;
+}
+.activity b {
+  color: #6235ad;
+  background: #f2ecff;
+}
+.activity b,
+.activity span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.surface {
+  position: relative;
+}
+.surface p {
+  text-align: center;
+}
+.failure {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 14px;
+  padding: 12px 16px;
+  width: max-content;
+  max-width: calc(100% - 56px);
+  max-height: 40%;
+  align-items: flex-start;
+  overflow: auto;
+  background: #fff7e7;
+  border: 1px solid #edc68a;
+  color: #713911;
+  border-radius: 12px;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.failure summary {
+  cursor: pointer;
+  padding-top: 6px;
+}
+.failure pre {
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .app .shared {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .shared ul {
+    flex: 1;
+  }
+  .activity {
+    order: 1;
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 430px) {
+  .shared h1 svg,
+  .shared a svg {
+    display: none;
+  }
+  .shared li,
+  .shared a {
+    padding-inline: 7px;
   }
 }

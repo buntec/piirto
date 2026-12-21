@@ -49,6 +49,7 @@ export function BoardPanel(props: EditorProps) {
 | Prop | Host responsibilities |
 | --- | --- |
 | `snapshot` | Supply the latest confirmed [Snapshot](board.md). Replace it immutably as edits arrive. Keep the editor mounted for updates to the same board. |
+| `readOnly` | Optional. Prevent starting new edits while waiting for the host. Selection and navigation stay available. An existing gesture or label draft can still finish and emit its original batch. |
 | `presence` | Optionally supply remote sessions with `sessionId`, `actor`, `cursor` in board units or null, and `selection` IDs. Exclude the local session. |
 | `onEdit(batch)` | Submit the exact batch to the Rust authority under the host's actor. Handle errors and retries in the host. The editor emits one operation per completed edit and renders the supplied snapshot after preview. |
 | `onSelectionChange(ids)` | Store and publish the local selection. The initial selection is empty. The list contains at most one ID and clears when the object disappears. |
@@ -62,14 +63,20 @@ An arrow uses the revision visible when the destination is chosen. Both
 rectangles must exist at that revision, even if the destination appeared
 after the first click.
 
-[The playground](../web/playground.tsx) wires edits to a synchronous
-[local adapter](../web/local.ts) for known-good operations. It has no
-persistence, network, validation, retry history or conflict checks.
+[The playground](../web/playground.tsx) defaults to a synchronous
+[local adapter](../web/local.ts) during development. For the
+[shared demo](demo.md), the [session adapter](../web/session.ts) sends the
+original batch to Rust and renders live snapshots. To develop against an
+already running host with `PIIRTO_UI_PORT=5173`, run
+`npm run dev -- --port 5173 --strictPort` in `web/` and open
+`http://127.0.0.1:5173/?id=ada&port=8787`.
 
 ## Checks
 
 After `npm ci`, run these in `web/`. Playwright starts a loopback Vite
-server on port 5289 for Chromium. On a fresh Linux runner use
+server on port 5289 for Chromium. The shared tests require stable Rust
+and run isolated hosts on free ports. Use `npm test -- editor.spec.ts` for
+only the standalone editor. On a fresh Linux runner use
 `npx playwright install --with-deps chromium` for system libraries.
 
 ```sh

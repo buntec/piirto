@@ -4,6 +4,24 @@ An embeddable whiteboard for humans and agents to sketch ideas together.
 
 The first planned integration is a shared canvas for oodi epics.
 
+## Two people and an agent
+
+From a clean checkout on macOS or Linux with stable Rust, Node.js 24 and npm,
+run one command from the repository root.
+
+```sh
+node web/demo.mjs
+```
+
+Open [Ada's board](http://127.0.0.1:5173/?id=ada) and choose **Open as bob**.
+Draw and select an API rectangle as Ada. In another terminal run
+`node web/agent.ts ada --pause`. As Bob, move the API before pressing Enter
+in the terminal. Both tabs should show Public API and a connected Cache.
+
+The [demo guide](docs/demo.md) walks through a competing rename, retries,
+and restart. Everything runs on loopback with self-declared demo identities.
+No model account or external service is needed.
+
 ## Board core
 
 [`piirto-core`](crates/piirto-core) is an unpublished Rust library. It validates

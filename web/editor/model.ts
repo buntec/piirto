@@ -32,6 +32,7 @@ export type Presence = {
 };
 export type EditorProps = {
   snapshot: Snapshot;
+  readOnly?: boolean;
   presence?: readonly Presence[];
   onEdit: (batch: Batch) => void;
   onCursorChange?: (point: Point | null) => void;
