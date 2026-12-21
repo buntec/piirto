@@ -384,6 +384,46 @@ test.describe("transformed host", () => {
     ]);
   });
 
+  test("holding a movement key previews one edit across a remote rename", async ({ page }) => {
+    const api = page.locator("[data-id=api]");
+    await api.click();
+    await page.keyboard.down("ArrowRight");
+    await page.keyboard.down("ArrowRight");
+    await page.evaluate((batch) => window.host.apply(batch), agent as Batch);
+    await expect(api).toHaveText("Public API");
+    await page.keyboard.down("ArrowRight");
+    await expect(api).toHaveAttribute("transform", "translate(104 80)");
+    expect(await edits(page)).toEqual([]);
+    await page.keyboard.up("ArrowRight");
+    expect(await edits(page)).toMatchObject([
+      {
+        baseRevision: 1,
+        operations: [
+          { op: "patch", id: "api", patch: { field: "position", value: { x: 104, y: 80 } } },
+        ],
+      },
+    ]);
+  });
+
+  test("keyboard moves cancel on Escape and finish when focus leaves", async ({ page }) => {
+    await page.locator("[data-id=api]").click();
+    await page.keyboard.down("ArrowRight");
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("ArrowRight");
+    expect(await edits(page)).toEqual([]);
+    await page.keyboard.press("]");
+    await page.keyboard.down("ArrowLeft");
+    await page.keyboard.press("Tab");
+    await page.keyboard.up("ArrowLeft");
+    expect(await edits(page)).toMatchObject([
+      {
+        operations: [
+          { op: "patch", id: "api", patch: { field: "position", value: { x: 72, y: 80 } } },
+        ],
+      },
+    ]);
+  });
+
   test("Escape discards a live preview and leaves the next move usable", async ({ page }) => {
     await page.mouse.move(208, 136);
     await page.mouse.down();

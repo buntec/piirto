@@ -14,7 +14,8 @@ import type { EditorProps, Operation, Point, Presence, Rectangle, Stroke } from 
 import { Cursors, ink, Scene } from "./Scene";
 import { Empty, type Tool, Toolbar, Zoom } from "./Tools";
 
-type Gesture = { pointer: number; revision: number; start: Point; end: Point } & (
+// A numeric pointer ID or the arrow key held for a keyboard move.
+type Gesture = { input: number | string; revision: number; start: Point; end: Point } & (
   | { kind: "pan"; camera: Camera }
   | { kind: "rectangle" }
   | { kind: "arrow"; fromId: string }
@@ -152,7 +153,7 @@ export function Editor({
     svg.focus({ preventScroll: true });
     const local = localPoint(svg, e);
     const start = world(local, camera);
-    const base = { pointer: e.pointerId, revision, start, end: start };
+    const base = { input: e.pointerId, revision, start, end: start };
     const targetElement = (e.target as Element).closest("[data-id]");
     const id = svg.contains(targetElement) ? targetElement?.getAttribute("data-id") : null;
     const hit = objects.find((o) => o.id === id);
@@ -181,7 +182,7 @@ export function Editor({
 
   function track(e: PointerEvent<SVGSVGElement>) {
     const g = active.current;
-    if (!g || e.pointerId !== g.pointer) return;
+    if (!g || e.pointerId !== g.input) return;
     const local = localPoint(e.currentTarget, e);
     if (g.kind === "pan") {
       setCamera({
@@ -200,6 +201,10 @@ export function Editor({
   function up(e: PointerEvent<SVGSVGElement>) {
     const g = track(e);
     if (!g) return;
+    finish(g);
+  }
+
+  function finish(g: Gesture) {
     update();
     const { start, end, revision: base } = g;
     switch (g.kind) {
@@ -258,9 +263,16 @@ export function Editor({
     canvas.current?.focus({ preventScroll: true });
   }
 
+  function finishKeyboardMove(key?: string) {
+    const g = active.current;
+    if (g?.kind === "move" && typeof g.input === "string" && (!key || key === g.input)) finish(g);
+  }
+
   function keyboard(e: KeyboardEvent<SVGSVGElement>) {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing || active.current) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     const key = e.key;
+    const g = active.current;
+    if (g && g.input !== key) return;
     if (key === "Delete" || key === "Backspace") remove();
     else if (key === "Enter") {
       if (tool === "rectangle") createBox(world(midpoint(), camera));
@@ -279,8 +291,20 @@ export function Editor({
       const delta = directions[key];
       if (tool === "pan" || !selected)
         setCamera({ ...camera, x: camera.x + delta.x, y: camera.y + delta.y });
-      else if (selected.type !== "arrow")
-        submit({ op: "patch", id: selected.id, patch: move(selected, delta) });
+      else if (selected.type !== "arrow") {
+        if (g?.kind === "move") {
+          update({ ...g, end: { x: g.end.x + delta.x, y: g.end.y + delta.y } });
+        } else if (!e.repeat) {
+          update({
+            kind: "move",
+            input: key,
+            revision,
+            original: selected,
+            start: { x: 0, y: 0 },
+            end: delta,
+          });
+        }
+      }
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -335,6 +359,8 @@ export function Editor({
         }}
         data-tool={tool}
         onKeyDown={keyboard}
+        onKeyUp={(e) => finishKeyboardMove(e.key)}
+        onBlur={() => finishKeyboardMove()}
         onPointerDown={down}
         onPointerLeave={() => onCursorChange?.(null)}
         onPointerMove={(e) => {
@@ -351,13 +377,13 @@ export function Editor({
         }}
         onPointerUp={up}
         onPointerCancel={(e) => {
-          if (active.current?.pointer === e.pointerId) {
+          if (active.current?.input === e.pointerId) {
             update();
             setSource(undefined);
           }
         }}
         onLostPointerCapture={(e) => {
-          if (active.current?.pointer === e.pointerId) update();
+          if (active.current?.input === e.pointerId) update();
         }}
         onDoubleClick={() => {
           if (tool === "select") rename();

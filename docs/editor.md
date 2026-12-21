@@ -24,7 +24,8 @@ titles until reload. Each board opens with a fresh view.
   arrow keys to move the selection or pan with no selection, and Delete
   or Backspace to remove. Enter edits the selected box, places a centered
   box with **Rectangle**, or chooses each endpoint with **Arrow**.
-  Escape cancels a drawing or move and returns to **Select**.
+  Holding an arrow key previews a move. Releasing it or leaving the board
+  submits one edit. Escape cancels a drawing or move and returns to **Select**.
 
 ## Host interface
 
