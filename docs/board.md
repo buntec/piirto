@@ -35,7 +35,9 @@ points down. Coordinates can be fractional or negative.
 
 Deserialize the request body directly as `Batch`. Supply `Actor { id, kind }`
 separately from the host's trusted context. Kind is `human` or `agent`.
-Unknown JSON fields, including an actor in the body, fail decoding. Keep the
+Use JSON objects with named fields for batches, operations, patches and
+geometry. Only `operations`, `objects` and `points` are lists. Unknown or
+duplicate fields, including an actor in the body, fail decoding. Keep the
 actor ID stable across reconnects so retries still identify the same writer.
 
 ```json

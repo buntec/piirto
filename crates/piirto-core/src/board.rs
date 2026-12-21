@@ -1,3 +1,4 @@
+use crate::json::{Named, named, named_list};
 use crate::model::*;
 use serde::{Deserialize, Serialize, de};
 use std::collections::HashMap;
@@ -13,6 +14,7 @@ pub struct Board {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Edit {
+    #[serde(deserialize_with = "named")]
     actor: Actor,
     batch: Batch,
 }
@@ -121,9 +123,10 @@ impl Board {
         #[serde(deny_unknown_fields)]
         struct Journal {
             version: u32,
+            #[serde(deserialize_with = "named_list")]
             edits: Vec<Edit>,
         }
-        let journal: Journal = serde_json::from_slice(bytes)?;
+        let Named(journal): Named<Journal> = serde_json::from_slice(bytes)?;
         if journal.version != VERSION {
             return Err(de::Error::custom(format!(
                 "unsupported journal version {}",

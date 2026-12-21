@@ -17,6 +17,7 @@
 //! ```
 
 mod board;
+mod json;
 mod model;
 
 pub use board::*;

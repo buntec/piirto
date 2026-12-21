@@ -1,3 +1,4 @@
+use crate::json::{named, named_list};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::collections::HashSet;
 use std::fmt;
@@ -31,16 +32,20 @@ pub struct Endpoints {
 pub enum Object {
     Rectangle {
         id: String,
+        #[serde(deserialize_with = "named")]
         position: Point,
+        #[serde(deserialize_with = "named")]
         size: Size,
         label: String,
     },
     Stroke {
         id: String,
+        #[serde(deserialize_with = "named_list")]
         points: Vec<Point>,
     },
     Arrow {
         id: String,
+        #[serde(deserialize_with = "named")]
         endpoints: Endpoints,
     },
 }
@@ -172,13 +177,14 @@ impl<'de> Deserialize<'de> for Snapshot {
         struct Wire {
             version: u32,
             revision: u64,
+            #[serde(deserialize_with = "named_list")]
             objects: Vec<Object>,
         }
         let Wire {
             version,
             revision,
             objects,
-        } = Wire::deserialize(deserializer)?;
+        } = named(deserializer)?;
         if version != VERSION {
             return Err(de::Error::custom(format!(
                 "unsupported snapshot version {version}"
@@ -223,36 +229,97 @@ pub struct Actor {
     pub kind: ActorKind,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Batch {
     pub request_id: String,
     pub base_revision: u64,
     pub operations: Vec<Operation>,
 }
 
+impl<'de> Deserialize<'de> for Batch {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Wire {
+            request_id: String,
+            base_revision: u64,
+            #[serde(deserialize_with = "named_list")]
+            operations: Vec<Operation>,
+        }
+        let Wire {
+            request_id,
+            base_revision,
+            operations,
+        } = named(deserializer)?;
+        Ok(Self {
+            request_id,
+            base_revision,
+            operations,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Operation {
-    Create { object: Object },
-    Patch { id: String, patch: Patch },
-    Delete { id: String },
+    Create {
+        #[serde(deserialize_with = "named")]
+        object: Object,
+    },
+    Patch {
+        id: String,
+        patch: Patch,
+    },
+    Delete {
+        id: String,
+    },
 }
 
 /// Each variant replaces one entire field. Omitted fields are never written.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(
-    tag = "field",
-    content = "value",
-    rename_all = "camelCase",
-    deny_unknown_fields
-)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "field", content = "value", rename_all = "camelCase")]
 pub enum Patch {
     Position(Point),
     Size(Size),
     Label(String),
     Points(Vec<Point>),
     Endpoints(Endpoints),
+}
+
+impl<'de> Deserialize<'de> for Patch {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(tag = "field", rename_all = "camelCase", deny_unknown_fields)]
+        enum Wire {
+            Position {
+                #[serde(deserialize_with = "named")]
+                value: Point,
+            },
+            Size {
+                #[serde(deserialize_with = "named")]
+                value: Size,
+            },
+            Label {
+                value: String,
+            },
+            Points {
+                #[serde(deserialize_with = "named_list")]
+                value: Vec<Point>,
+            },
+            Endpoints {
+                #[serde(deserialize_with = "named")]
+                value: Endpoints,
+            },
+        }
+        Ok(match named(deserializer)? {
+            Wire::Position { value } => Self::Position(value),
+            Wire::Size { value } => Self::Size(value),
+            Wire::Label { value } => Self::Label(value),
+            Wire::Points { value } => Self::Points(value),
+            Wire::Endpoints { value } => Self::Endpoints(value),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]

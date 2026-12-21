@@ -514,6 +514,62 @@ fn malformed_batches_and_untrusted_actor_fields_are_rejected() {
 }
 
 #[test]
+fn json_requires_named_objects_and_string_patch_fields() {
+    for (fixture, path, invalid) in [
+        (MOVE, "", json!(["r", 1, [{"op": "delete", "id": "api"}]])),
+        (MOVE, "/operations/0", json!(["delete", "api"])),
+        (MOVE, "/operations/0/patch", json!(["label", "Gateway"])),
+        (MOVE, "/operations/0/patch/field", json!({"position": null})),
+        (MOVE, "/operations/0/patch/value", json!([10, 20])),
+        (SEED, "/operations/0/object", json!(["stroke", "ink", []])),
+        (SEED, "/operations/0/object/position", json!([10, 20])),
+        (SEED, "/operations/0/object/size", json!([10, 20])),
+        (SEED, "/operations/2/object/endpoints", json!(["api", "db"])),
+        (SEED, "/operations/3/object/points/0", json!([10, 20])),
+    ] {
+        let mut body: Value = from_str(fixture).unwrap();
+        *body.pointer_mut(path).unwrap() = invalid;
+        assert!(
+            from_slice::<Batch>(&to_vec(&body).unwrap()).is_err(),
+            "{body}"
+        );
+    }
+    assert!(from_str::<Snapshot>("[1,0,[]]").is_err());
+    let mut snapshot: Value = from_str(SNAPSHOT).unwrap();
+    snapshot["objects"][2] = json!(["arrow", "api-db", {"from":"api","to":"db"}]);
+    assert!(from_value::<Snapshot>(snapshot).is_err());
+
+    let duplicate = r#"{"requestId":"a","requestId":"b","baseRevision":0,"operations":[]}"#;
+    assert!(from_str::<Batch>(duplicate).is_err());
+}
+
+#[test]
+fn every_patch_shape_round_trips_in_the_journal() {
+    let mut board = seeded();
+    let patches = vec![
+        patch("api", Patch::Label("Gateway".into())),
+        patch("api", Patch::Position(Point { x: -5.5, y: 0.125 })),
+        patch(
+            "db",
+            Patch::Size(Size {
+                width: 100.,
+                height: 45.,
+            }),
+        ),
+        patch("api-db", Patch::Endpoints(endpoints("db", "api"))),
+        patch(
+            "underline",
+            Patch::Points(vec![Point { x: -1., y: 3. }, Point { x: 0., y: 3. }]),
+        ),
+    ];
+    let batch = edit(1, patches);
+    board.apply(agent(), batch.clone()).unwrap();
+    let mut restored = Board::restore(&board.save().unwrap()).unwrap();
+    assert_eq!(restored.snapshot(), board.snapshot());
+    assert!(restored.apply(agent(), batch).unwrap().replayed);
+}
+
+#[test]
 fn snapshot_fixtures_round_trip_and_corrupt_snapshots_fail_to_load() {
     let mut board = seeded();
     let expected: Snapshot = from_str(SNAPSHOT).unwrap();
@@ -542,7 +598,11 @@ fn snapshot_fixtures_round_trip_and_corrupt_snapshots_fail_to_load() {
 
 #[test]
 fn journal_recovery_validates_every_edit() {
+    assert!(Board::restore(b"[1,[]]").is_err());
     let mut journal: Value = from_slice(&seeded().save().unwrap()).unwrap();
+    let mut positional = journal.clone();
+    positional["edits"][0]["actor"] = json!(["ada", "human"]);
+    assert!(Board::restore(&to_vec(&positional).unwrap()).is_err());
     journal["version"] = json!(2);
     assert!(Board::restore(&to_vec(&journal).unwrap()).is_err());
     journal["version"] = json!(1);
