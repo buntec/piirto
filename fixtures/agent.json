@@ -1,0 +1,29 @@
+{
+  "requestId": "agent-add-cache",
+  "baseRevision": 1,
+  "operations": [
+    {
+      "op": "patch",
+      "id": "api",
+      "patch": { "field": "label", "value": "Public API" }
+    },
+    {
+      "op": "create",
+      "object": {
+        "type": "rectangle",
+        "id": "cache",
+        "position": { "x": 400, "y": 280 },
+        "size": { "width": 160, "height": 80 },
+        "label": "Cache"
+      }
+    },
+    {
+      "op": "create",
+      "object": {
+        "type": "arrow",
+        "id": "api-cache",
+        "endpoints": { "from": "api", "to": "cache" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "requestId": "bob-rename",
+  "baseRevision": 1,
+  "operations": [
+    {
+      "op": "patch",
+      "id": "api",
+      "patch": { "field": "label", "value": "Gateway" }
+    }
+  ]
+}

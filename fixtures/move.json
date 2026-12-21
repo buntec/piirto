@@ -1,0 +1,11 @@
+{
+  "requestId": "bob-drag",
+  "baseRevision": 1,
+  "operations": [
+    {
+      "op": "patch",
+      "id": "api",
+      "patch": { "field": "position", "value": { "x": 120, "y": 140 } }
+    }
+  ]
+}

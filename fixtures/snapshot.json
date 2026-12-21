@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "revision": 1,
+  "objects": [
+    {
+      "type": "rectangle",
+      "id": "api",
+      "position": { "x": 80, "y": 80 },
+      "size": { "width": 160, "height": 80 },
+      "label": "API"
+    },
+    {
+      "type": "rectangle",
+      "id": "db",
+      "position": { "x": 400, "y": 80 },
+      "size": { "width": 160, "height": 80 },
+      "label": "Database"
+    },
+    {
+      "type": "arrow",
+      "id": "api-db",
+      "endpoints": { "from": "api", "to": "db" }
+    },
+    {
+      "type": "stroke",
+      "id": "underline",
+      "points": [
+        { "x": 413, "y": 176 },
+        { "x": 456, "y": 173.5 },
+        { "x": 543, "y": 175 }
+      ]
+    }
+  ]
+}
