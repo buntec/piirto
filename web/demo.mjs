@@ -13,7 +13,7 @@ if (![port, ui].every((n) => Number.isInteger(n) && n > 0 && n <= 65535) || port
   throw new Error("Choose distinct PIIRTO_PORT and PIIRTO_UI_PORT between 1 and 65535.");
 }
 
-execFileSync("npm", ["ci", "--no-audit"], { cwd: root, stdio: "inherit" });
+execFileSync("npm", ["ci", "--include=dev", "--no-audit"], { cwd: root, stdio: "inherit" });
 process.env.VITE_PIIRTO_PORT = String(port);
 const { build, preview } = await import("vite");
 // The bundle embeds this host's port. Keep it separate from other launches
