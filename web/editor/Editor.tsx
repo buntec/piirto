@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -65,15 +66,23 @@ export function Editor({
   }
   const editing = label?.creating ? label.box : rectangle(label?.box.id);
   const from = rectangle(source);
+  useLayoutEffect(() => {
+    // Remote deletion unmounts the focused field without a blur event.
+    if (!label || editing) return;
+    setLabel(undefined);
+    const svg = canvas.current;
+    if (svg && svg.ownerDocument.activeElement === svg.ownerDocument.body)
+      svg.focus({ preventScroll: true });
+  }, [editing, label]);
+
   useEffect(() => {
-    if (!editing) setLabel(undefined);
     if (!from) setSource(undefined);
     if (
       (active.current?.kind === "move" && !selectedId) ||
       (active.current?.kind === "arrow" && !from)
     )
       update();
-  }, [editing, from, selectedId, update]);
+  }, [from, selectedId, update]);
 
   function submit(operation: Operation, baseRevision = revision) {
     onEdit({ requestId: crypto.randomUUID(), baseRevision, operations: [operation] });
@@ -132,7 +141,9 @@ export function Editor({
     }
   }
   function remove() {
-    if (selected) submit({ op: "delete", id: selected.id });
+    if (!selected) return;
+    canvas.current?.focus({ preventScroll: true });
+    submit({ op: "delete", id: selected.id });
   }
 
   function down(e: PointerEvent<SVGSVGElement>) {

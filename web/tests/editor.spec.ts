@@ -261,6 +261,32 @@ test.describe("transformed host", () => {
     expect(new Set((await edits(page)).map((b) => b.requestId)).size).toBe(3);
   });
 
+  test("deleting from the toolbar keeps keyboard navigation on the board", async ({ page }) => {
+    await page.locator("[data-id=api]").click();
+    await button(page, "Delete").press("Enter");
+    await expect(page.locator("[data-id=api]")).toHaveCount(0);
+    await expect(board(page)).toBeFocused();
+    await page.keyboard.press("]");
+    await expect.poll(() => page.evaluate(() => window.host.selection)).toEqual(["db"]);
+  });
+
+  test("remote deletion cancels the focused label without submitting a stale edit", async ({
+    page,
+  }) => {
+    await page.locator("[data-id=api]").dblclick();
+    await input(page).fill("Draft");
+    await page.evaluate(() =>
+      window.host.apply({
+        requestId: "delete",
+        baseRevision: 1,
+        operations: [{ op: "delete", id: "api" }],
+      }),
+    );
+    await expect(input(page)).toHaveCount(0);
+    await expect(board(page)).toBeFocused();
+    expect(await edits(page)).toEqual([]);
+  });
+
   test("opening a multiline label preserves the original until the user edits it", async ({
     page,
   }) => {
