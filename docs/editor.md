@@ -56,6 +56,9 @@ Keep tool, camera and draft state local. A move previews only the position
 or points from the initial read over the latest document. Connectors follow
 the preview. Deleting the target remotely cancels the move. Other updates
 leave its starting revision intact so Rust can detect competing writes.
+An arrow uses the revision visible when the destination is chosen. Both
+rectangles must exist at that revision, even if the destination appeared
+after the first click.
 
 [The playground](../web/playground.tsx) wires edits to a synchronous
 [local adapter](../web/local.ts) for known-good operations. It has no

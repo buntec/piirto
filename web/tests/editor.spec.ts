@@ -72,6 +72,41 @@ test("keyboard toolbar navigation, cancellation and narrow screens", async ({ pa
   await expect(page.locator("[data-id]")).toHaveCount(0);
 });
 
+test("Escape cancels tools from editor controls and leaves host focus alone", async ({ page }) => {
+  await page.goto("/");
+  const ink = button(page, "Ink");
+  await ink.click();
+  await expect(ink).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Select")).toHaveAttribute("aria-pressed", "true");
+  await expect(board(page)).toBeFocused();
+
+  await button(page, "Pan").click();
+  const title = page.getByLabel("Board title");
+  await title.press("Escape");
+  await expect(title).toBeFocused();
+  await expect(button(page, "Pan")).toHaveAttribute("aria-pressed", "true");
+  await button(page, "Zoom in").press("Escape");
+  await expect(button(page, "Select")).toHaveAttribute("aria-pressed", "true");
+  await expect(board(page)).toBeFocused();
+});
+
+test("labels stay inside a narrow board at the edge and at maximum zoom", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/");
+  await button(page, "Rectangle").click();
+  await board(page).click({ position: { x: 325, y: 230 } });
+  await expect(input(page)).toBeInViewport({ ratio: 1 });
+  await input(page).press("Escape");
+  for (let i = 0; i < 7; i++) await button(page, "Zoom in").click();
+  await expect(button(page, "Reset view, 400%")).toBeVisible();
+  await button(page, "Add rectangle").click();
+  await expect(input(page)).toBeInViewport({ ratio: 1 });
+  await input(page).fill("Gateway");
+  await input(page).press("Enter");
+  await expect(page.getByText("Gateway")).toBeVisible();
+});
+
 test.describe("transformed host", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/tests/host.html");
@@ -241,7 +276,38 @@ test.describe("transformed host", () => {
     ]);
   });
 
-  test("keyboard arrow creation references the original read and both stable IDs", async ({
+  test("an arrow can target a rectangle added after the first click", async ({ page }) => {
+    await button(page, "Arrow").click();
+    await page.locator("[data-id=api]").click();
+    await page.evaluate((batch) => window.host.apply(batch), agent as Batch);
+    await page.locator("[data-id=cache]").click();
+    expect(await edits(page)).toMatchObject([
+      {
+        baseRevision: 2,
+        operations: [
+          { op: "create", object: { type: "arrow", endpoints: { from: "api", to: "cache" } } },
+        ],
+      },
+    ]);
+  });
+
+  test("dragging between rectangles creates one directed arrow", async ({ page }) => {
+    await button(page, "Arrow").click();
+    await page.mouse.move(464, 136);
+    await page.mouse.down();
+    await page.mouse.move(208, 136);
+    await page.mouse.up();
+    expect(await edits(page)).toMatchObject([
+      {
+        baseRevision: 1,
+        operations: [
+          { op: "create", object: { type: "arrow", endpoints: { from: "db", to: "api" } } },
+        ],
+      },
+    ]);
+  });
+
+  test("keyboard arrow creation uses the revision when both endpoints are known", async ({
     page,
   }) => {
     await button(page, "Arrow").click();
@@ -254,7 +320,7 @@ test.describe("transformed host", () => {
     await page.keyboard.press("Enter");
     expect(await edits(page)).toMatchObject([
       {
-        baseRevision: 1,
+        baseRevision: 2,
         operations: [
           { op: "create", object: { type: "arrow", endpoints: { from: "api", to: "db" } } },
         ],

@@ -165,6 +165,7 @@
 }
 .label {
   position: absolute;
+  max-width: calc(100% - 16px);
   transform: translate(-50%, -50%);
   font:
     600 17px system-ui,

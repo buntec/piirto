@@ -16,7 +16,7 @@ import { Empty, type Tool, Toolbar, Zoom } from "./Tools";
 type Gesture = { pointer: number; revision: number; start: Point; end: Point } & (
   | { kind: "pan"; camera: Camera }
   | { kind: "rectangle" }
-  | { kind: "arrow" }
+  | { kind: "arrow"; fromId: string }
   | { kind: "ink"; points: Point[] }
   | { kind: "move"; original: Rectangle | Stroke }
 );
@@ -45,7 +45,7 @@ export function Editor({
   const selected = objects.find((o) => o.id === selection);
   const cancelLabel = useRef(false);
   const [label, setLabel] = useState<Label>();
-  const [source, setSource] = useState<{ id: string; revision: number }>();
+  const [source, setSource] = useState<string>();
   const [preview, setPreview] = useState<Gesture>();
   // Keep the last samples available on pointerup even before React paints.
   const active = useRef<Gesture>(undefined);
@@ -60,10 +60,11 @@ export function Editor({
     announceSelection(selectedId ? [selectedId] : []);
   }, [selectedId]);
 
-  const editing = label?.creating
-    ? label.box
-    : objects.find((o): o is Rectangle => o.type === "rectangle" && o.id === label?.box.id);
-  const from = objects.find((o): o is Rectangle => o.type === "rectangle" && o.id === source?.id);
+  function rectangle(id?: string) {
+    return objects.find((o): o is Rectangle => o.type === "rectangle" && o.id === id);
+  }
+  const editing = label?.creating ? label.box : rectangle(label?.box.id);
+  const from = rectangle(source);
   useEffect(() => {
     if (!editing) setLabel(undefined);
     if (!from) setSource(undefined);
@@ -155,9 +156,9 @@ export function Editor({
         setSource(undefined);
         return;
       }
-      const origin = source ?? { id: target.id, revision };
-      setSource(origin);
-      update({ ...base, kind: "arrow" });
+      const fromId = source ?? target.id;
+      setSource(fromId);
+      update({ ...base, kind: "arrow", fromId });
     } else if (tool === "rectangle") {
       update({ ...base, kind: tool });
     } else {
@@ -208,40 +209,53 @@ export function Editor({
           );
         break;
       case "arrow": {
+        const origin = rectangle(g.fromId);
         const target = rectangleAt(objects, end);
-        if (target && from) connect(target);
+        if (origin && target) connect(origin, target);
         break;
       }
     }
   }
 
-  function connect(target: Rectangle) {
-    if (!source || !from) {
-      setSource({ id: target.id, revision });
-      return;
-    }
-    if (target.id === from.id) return;
+  function connect(origin: Rectangle, target: Rectangle) {
+    if (target.id === origin.id) return;
     const id = crypto.randomUUID();
-    submit(
-      { op: "create", object: { type: "arrow", id, endpoints: { from: from.id, to: target.id } } },
-      source.revision,
-    );
+    // The destination can arrive after the first click. Both IDs must exist at the base.
+    submit({
+      op: "create",
+      object: { type: "arrow", id, endpoints: { from: origin.id, to: target.id } },
+    });
     choose("select");
     select(id);
   }
 
+  function escapeTool(e: KeyboardEvent<HTMLDivElement>) {
+    if (
+      e.key !== "Escape" ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.nativeEvent.isComposing
+    )
+      return;
+    e.preventDefault();
+    e.stopPropagation();
+    choose("select");
+    select(undefined);
+    canvas.current?.focus({ preventScroll: true });
+  }
+
   function keyboard(e: KeyboardEvent<SVGSVGElement>) {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing || active.current) return;
     const key = e.key;
-    if (key === "Escape") {
-      choose("select");
-      select(undefined);
-    } else if (active.current) return;
-    else if (key === "Delete" || key === "Backspace") remove();
+    if (key === "Delete" || key === "Backspace") remove();
     else if (key === "Enter") {
       if (tool === "rectangle") createBox(world(midpoint(), camera));
-      else if (tool === "arrow" && selected?.type === "rectangle") connect(selected);
-      else rename();
+      else if (tool === "arrow" && selected?.type === "rectangle") {
+        if (from) connect(from, selected);
+        else setSource(selected.id);
+      } else rename();
     } else if ((key === "[" || key === "]") && objects.length) {
       const choices = tool === "arrow" ? objects.filter((o) => o.type === "rectangle") : objects;
       if (!choices.length) return;
@@ -289,8 +303,11 @@ export function Editor({
     return selected ? "Delete to remove" : "Scroll to zoom · Middle-drag to pan";
   }
 
+  const labelWidth = Math.max(140, (editing?.size.width ?? 0) * camera.scale);
+  const labelInset = `min(50%, ${labelWidth / 2 + 8}px)`;
   return (
-    <div className={styles.editor}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: Delegate Escape from focusable editor controls without adding another tab stop.
+    <div className={styles.editor} onKeyDown={escapeTool}>
       <Toolbar tool={tool} choose={choose} rename={rename} remove={remove} selected={selected} />
       <svg
         className={styles.canvas}
@@ -368,9 +385,9 @@ export function Editor({
           className={styles.label}
           aria-label="Rectangle label"
           style={{
-            left: `clamp(72px, ${camera.x + (editing.position.x + editing.size.width / 2) * camera.scale}px, 100% - 72px)`,
+            left: `clamp(${labelInset}, ${camera.x + (editing.position.x + editing.size.width / 2) * camera.scale}px, 100% - ${labelInset})`,
             top: `clamp(28px, ${camera.y + (editing.position.y + editing.size.height / 2) * camera.scale}px, 100% - 28px)`,
-            width: Math.max(140, editing.size.width * camera.scale),
+            width: labelWidth,
           }}
           ref={focusLabel}
           defaultValue={label.box.label}
