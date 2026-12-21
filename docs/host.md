@@ -169,13 +169,15 @@ including arrows removed by cascade. Leave camera and tool
 state in the editor. Key the roster by session ID, including when deciding
 which participant is self.
 
-Invalid messages, binary data, frames or
-messages over 16 KiB, and selections over 64 IDs end the session. The host
-pings every 15 seconds and drops unresponsive sockets. A blocked send
-times out after 5 seconds. If a client falls behind the 32-event buffer,
-the host disconnects it to prevent gaps. On close, clear remote presence
-and reconnect with backoff. Replace local board and roster from the new
-hello. Its change identifies the latest edit, or is null at revision 0.
+Invalid presence or more than 64 selected IDs closes the session with
+code 1008. Binary messages get 1003. Fix the payload before retrying.
+Frames or messages over 16 KiB also end the session. The host pings every
+15 seconds and drops unresponsive sockets. A blocked send times out after
+5 seconds. If a client falls behind the 32-event buffer, the host attempts
+to send close code 1013 to request a fresh subscription. On disconnect,
+clear remote presence and reconnect with backoff. Replace the board and
+roster from the new hello. Its change identifies the latest edit, or is
+null at revision 0.
 The new session starts with no cursor or selection.
 
 ## Trust and storage

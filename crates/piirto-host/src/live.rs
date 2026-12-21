@@ -4,11 +4,15 @@ use axum::{
     extract::{
         Path, Query, State, WebSocketUpgrade,
         rejection::QueryRejection,
-        ws::{Message, Utf8Bytes, WebSocket, rejection::WebSocketUpgradeRejection},
+        ws::{
+            CloseFrame, Message, Utf8Bytes, WebSocket, close_code,
+            rejection::WebSocketUpgradeRejection,
+        },
     },
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use futures_util::SinkExt;
 use piirto_core::{Actor, ActorKind, Board, Change, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -20,6 +24,7 @@ use tokio::{
 
 const MAX_MESSAGE: usize = 16 * 1024;
 const MAX_SESSIONS: usize = 16;
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -266,13 +271,15 @@ async fn stream(
     let mut heartbeat = time::interval(Duration::from_secs(15));
     heartbeat.tick().await;
     let mut waiting = false;
-    loop {
+    let (code, reason) = loop {
         let outgoing = tokio::select! {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
-                    let Ok(ClientMessage::Presence { cursor, selection }) = serde_json::from_str(&text) else { break };
+                    let Ok(ClientMessage::Presence { cursor, selection }) = serde_json::from_str(&text) else {
+                        break (close_code::POLICY, "Invalid presence message");
+                    };
                     if selection.len() > 64 {
-                        break;
+                        break (close_code::POLICY, "At most 64 selected IDs");
                     }
                     app.room.lock().unwrap().update(session_id, cursor, selection);
                     continue;
@@ -282,30 +289,41 @@ async fn stream(
                     continue;
                 }
                 Some(Ok(Message::Ping(_))) => continue,
-                _ => break,
+                Some(Ok(Message::Binary(_))) => break (close_code::UNSUPPORTED, "Expected JSON text"),
+                Some(Ok(Message::Close(_))) => {
+                    // The WebSocket queues the reply. Dropping it here would
+                    // turn a normal client close into an abnormal disconnect.
+                    let _ = time::timeout(SEND_TIMEOUT, socket.flush()).await;
+                    return;
+                }
+                Some(Err(_)) | None => return,
             },
             event = events.recv() => match event {
                 Ok(text) => Message::Text(text),
-                // A lagging reader must reconnect for a fresh snapshot.
-                Err(_) => break,
+                Err(_) => break (close_code::AGAIN, "Reconnect for a fresh snapshot"),
             },
             _ = heartbeat.tick() => {
                 if waiting {
-                    break;
+                    return;
                 }
                 waiting = true;
                 Message::Ping(Default::default())
             }
         };
         if !send(&mut socket, outgoing).await {
-            break;
+            return;
         }
-    }
+    };
+    let close = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+    send(&mut socket, Message::Close(Some(close))).await;
 }
 
 async fn send(socket: &mut WebSocket, message: Message) -> bool {
     matches!(
-        time::timeout(Duration::from_secs(5), socket.send(message)).await,
+        time::timeout(SEND_TIMEOUT, socket.send(message)).await,
         Ok(Ok(()))
     )
 }

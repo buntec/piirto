@@ -375,6 +375,7 @@ name = "piirto-host"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-util",
  "piirto-core",
  "rand",
  "serde",

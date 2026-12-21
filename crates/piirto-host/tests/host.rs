@@ -375,6 +375,34 @@ fn same_name_sessions_are_independent_and_deletes_prune_selection() {
 }
 
 #[test]
+fn live_session_completes_the_close_handshake() {
+    use tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
+
+    let dir = TempDir::new().unwrap();
+    let host = Host::start(&dir);
+    let mut socket = host.connect("ada");
+    event(&mut socket, "hello");
+    let mut invalid = host.connect("bob");
+    event(&mut invalid, "hello");
+    event(&mut socket, "presence");
+    update(
+        &mut invalid,
+        json!({"selection":[],"cursor":null,"sessionId":"other"}),
+    );
+    assert!(
+        matches!(invalid.read().unwrap(), Message::Close(Some(frame)) if frame.code == CloseCode::Policy)
+    );
+    event(&mut socket, "presence");
+
+    let close = CloseFrame {
+        code: CloseCode::Normal,
+        reason: "bye".into(),
+    };
+    socket.close(Some(close.clone())).unwrap();
+    assert_eq!(socket.read().unwrap(), Message::Close(Some(close)));
+}
+
+#[test]
 fn live_query_errors_are_json_before_upgrade() {
     let dir = TempDir::new().unwrap();
     let host = Host::start(&dir);
