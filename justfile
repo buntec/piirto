@@ -10,16 +10,18 @@ setup:
     cd web && npx playwright install chromium
 
 # Start the shared demo from a clean checkout
+[no-cd]
 demo:
-    node web/demo.mjs
+    node {{ quote(justfile_directory() / 'web/demo.mjs') }}
 
 # Run the scripted agent (e.g. just agent ada --pause)
 agent *args:
     node web/agent.ts "$@"
 
 # Start the Rust board host
+[no-cd]
 host:
-    cargo run --locked -p piirto-host
+    cargo run --locked -p piirto-host --manifest-path {{ quote(justfile_directory() / 'Cargo.toml') }}
 
 # Start the local Vite playground
 dev *args:
