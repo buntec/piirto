@@ -394,3 +394,20 @@ test("an HTTP acknowledgment keeps editing paused until its live snapshot arrive
   await expect(page.locator("[data-id]")).toHaveText("API");
   await expect(page.getByText("Rev 1")).toBeVisible();
 });
+
+test("clicking another box while saving a label updates the agent's selection", async ({
+  page: ada,
+  host,
+}) => {
+  const bob = await pair(ada, host);
+  await add(ada, "Database", 560);
+  await canvas(ada).getByText("Database").dblclick();
+  await label(ada).fill("Storage");
+  await canvas(ada).getByText("API").click();
+  await expect(bob.getByText("Rev 3")).toBeVisible();
+  await expect(bob.locator('[aria-label="API"] text')).toHaveText("ada");
+  const result = await agent(host).done;
+  expect(result.code, result.output).toBe(0);
+  await expect(bob.getByText("Storage")).toBeVisible();
+  await expect(bob.getByLabel("Arrow from Public API to Cache")).toBeAttached();
+});

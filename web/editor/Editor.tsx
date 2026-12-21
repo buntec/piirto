@@ -152,8 +152,6 @@ export function Editor({
     if (active.current || !e.isPrimary || (e.button !== 0 && e.button !== 1)) return;
     const svg = e.currentTarget;
     svg.focus({ preventScroll: true });
-    // Focusing the canvas may itself submit a label and start a save.
-    if (label) return;
     const local = localPoint(svg, e);
     const start = world(local, camera);
     const base = { input: e.pointerId, revision, start, end: start };
@@ -164,7 +162,9 @@ export function Editor({
       update({ ...base, kind: "pan", camera, start: local, end: local });
     } else if (tool === "select") {
       select(hit?.id);
-      if (readOnly || !hit || hit.type === "arrow") return;
+      // Blurring the label may have started a save. Honor this selection
+      // without starting a second edit against the previous snapshot.
+      if (label || readOnly || !hit || hit.type === "arrow") return;
       update({ ...base, kind: "move", original: hit });
     } else if (readOnly) {
       return;
